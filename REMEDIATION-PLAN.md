@@ -711,6 +711,12 @@ The same treatment applies, less urgently, to `ProfileManagement.tsx` (complexit
 
 ### P5. 147 `console.*` calls in production source, and Sentry is barely wired up — PARTIALLY DONE, scope deliberately narrowed (2026-08-02)
 
+> **Correction (2026-10-08):** the work below was incomplete in a way that made things worse. Sentry was
+> never actually initialised (no `instrumentation.ts`, no `withSentryConfig`), the `ErrorBoundary` was
+> never mounted anywhere, and `logError` suppressed console output in production, so production
+> errors went nowhere. Fixed in REMEDIATION-PLAN-2.md **BUG-1**. Also note **C5** below is wrong for
+> production: `meals.id` is a `uuid` in the live database, not `bigint` (see REMEDIATION-PLAN-2.md).
+
 **Scope decision:** 147 call sites across ~40 files is a lot of surface area to touch reliably without
 being able to trigger real errors against a live Sentry project to confirm end-to-end delivery. Built
 the infrastructure fully and converted the routes most relevant to the security work already done
