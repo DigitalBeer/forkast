@@ -14,7 +14,8 @@ import { useImageUpload } from '@/hooks/useImageUpload';
 import { toast } from 'sonner';
 import { PaperPage } from '@/components/layout/PaperPage';
 
-import type { Meal, Ingredient } from '@/types/meal';
+import { parseIngredients, type Meal } from '@/types/meal';
+import { isHttpUrl } from '@/lib/utils';
 
 export default function MealDetailPage() {
   const router = useRouter();
@@ -25,27 +26,6 @@ export default function MealDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [removeImageLoading, setRemoveImageLoading] = useState(false);
-
-  // Helper function to normalize ingredients
-  const normalizeIngredients = (
-    ingredients: Ingredient[] | string | undefined,
-  ): Ingredient[] => {
-    if (!ingredients) return [];
-
-    if (typeof ingredients === 'string') {
-      try {
-        return JSON.parse(ingredients);
-      } catch {
-        return [];
-      }
-    }
-
-    if (Array.isArray(ingredients)) {
-      return ingredients;
-    }
-
-    return [];
-  };
 
   // Fetch meal data
   useEffect(() => {
@@ -187,7 +167,7 @@ export default function MealDetailPage() {
                   <p className="text-gray-700 mb-4">{meal.description}</p>
                 )}
 
-                {meal.sourceUrl && (
+                {isHttpUrl(meal.sourceUrl) && (
                   <a
                     href={meal.sourceUrl}
                     target="_blank"
@@ -217,7 +197,7 @@ export default function MealDetailPage() {
 
           {/* Ingredients */}
           {(() => {
-            const normalizedIngredients = normalizeIngredients(
+            const normalizedIngredients = parseIngredients(
               meal.ingredients,
             );
             return (

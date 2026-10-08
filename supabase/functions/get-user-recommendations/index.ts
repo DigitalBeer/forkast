@@ -1,20 +1,15 @@
-import { serve } from 'https://deno.land/std@0.177.0/http/server.ts';
 import { corsHeaders } from '../_shared/cors.ts';
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
+// Recommendations are built from other users' meals, so only meal *names*
+// leave this function -- never other users' photos or any other details.
 interface RecommendedMeal {
   id: string;
   name: string;
-  imageUrl?: string;
   reason: string;
   score: number;
   sourceUserCount: number;
-}
-
-interface SimilarityResult {
-  userId: string;
-  similarity: number;
 }
 
 function calculateJaccardSimilarity(setA: Set<string>, setB: Set<string>): number {
@@ -24,7 +19,7 @@ function calculateJaccardSimilarity(setA: Set<string>, setB: Set<string>): numbe
   return intersection.size / union.size;
 }
 
-serve(async (req) => {
+Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
 
   try {
@@ -64,18 +59,17 @@ serve(async (req) => {
 
     const candidateUserIds = Array.from(new Set(sharingUsers.map(u => u.user_id)));
 
-    // Step 3: Fetch candidate users' full inventories (only for those who share)
-    // AND Check privacy (if users opted out - assuming 'public_recommendations' column in profiles)
+    // Step 3: Fetch candidate users' meal names (only for users who share a meal)
     const { data: candidateMeals } = await adminClient
       .from('meals')
-      .select('user_id, name, image_url')
+      .select('user_id, name')
       .in('user_id', candidateUserIds);
 
     if (!candidateMeals) return new Response(JSON.stringify([]), { headers: { ...corsHeaders, 'Content-Type': 'application/json' } });
 
     // Grouping for similarity calculation
     const userMealsMap = new Map<string, Set<string>>();
-    const userObjectMap = new Map<string, Array<{name: string, image_url?: string}>>();
+    const userObjectMap = new Map<string, Array<{ name: string }>>();
 
     candidateMeals.forEach(m => {
       if (!userMealsMap.has(m.user_id)) {
@@ -83,7 +77,7 @@ serve(async (req) => {
         userObjectMap.set(m.user_id, []);
       }
       userMealsMap.get(m.user_id)!.add(m.name.toLowerCase());
-      userObjectMap.get(m.user_id)!.push({ name: m.name, image_url: m.image_url });
+      userObjectMap.get(m.user_id)!.push({ name: m.name });
     });
 
     // Step 4: Similarity calculation
@@ -97,7 +91,7 @@ serve(async (req) => {
     const topUsers = similarities.slice(0, 10); // Take top 10 similar users for better recommendations
 
     // Step 5: Recommendation scoring
-    const mealScores = new Map<string, { name: string, imageUrl?: string, score: number, sourceCount: number, common: string[] }>();
+    const mealScores = new Map<string, { name: string, score: number, sourceCount: number, common: string[] }>();
     
     // FIX: Add error handling for dismissals query
     const { data: dismissals, error: dismissalsError } = await adminClient
@@ -124,7 +118,7 @@ serve(async (req) => {
           existing.score += u.similarity;
           existing.sourceCount++;
         } else {
-          mealScores.set(nameLower, { name: m.name, imageUrl: m.image_url, score: u.similarity, sourceCount: 1, common });
+          mealScores.set(nameLower, { name: m.name, score: u.similarity, sourceCount: 1, common });
         }
       });
     });
@@ -135,7 +129,6 @@ serve(async (req) => {
       .map((m, i) => ({
         id: `rec-${i}`,
         name: m.name,
-        imageUrl: m.imageUrl,
         sourceUserCount: m.sourceCount,
         score: Math.round(m.score * 100) / 100,
         reason: m.common.length > 0 

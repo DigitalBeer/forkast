@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { parseISO } from 'date-fns';
 import { Check } from 'lucide-react';
 import type { ShoppingListItem } from '@/lib/shopping/aggregate';
 
@@ -59,7 +60,7 @@ export function MealGroupedView({
   );
 
   const formatDate = (dateStr: string) => {
-    const date = new Date(dateStr);
+    const date = parseISO(dateStr);
     const dayName = date.toLocaleDateString('en-US', { weekday: 'long' });
     const dateFormatted = date.toLocaleDateString('en-US', {
       month: 'short',

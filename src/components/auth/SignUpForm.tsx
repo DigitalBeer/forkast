@@ -19,10 +19,7 @@ export default function SignUpForm() {
   const [message, setMessage] = useState<string | null>(null);
   const [showWizard, setShowWizard] = useState(false);
   const [hasData, setHasData] = useState(false);
-  const [dataPreview, setDataPreview] = useState({
-    mealCount: 0,
-    planDrafts: 0,
-  });
+  const [dataPreview, setDataPreview] = useState({ mealCount: 0 });
   const setUser = useAuthStore((s: AuthState) => s.setUser);
 
   useEffect(() => {
@@ -48,7 +45,7 @@ export default function SignUpForm() {
 
       // Migrate anonymous data if user exists and has data
       if (data.user && hasData) {
-        const migrationResult = await migrateAnonymousData(data.user.id);
+        const migrationResult = await migrateAnonymousData();
         if (!migrationResult.success) {
           setMessage('Account created! Note: Some data migration failed.');
         }

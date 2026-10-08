@@ -8,7 +8,7 @@ import Link from "next/link";
 import { MealImageUpload } from "./MealImageUpload";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, isHttpUrl } from "@/lib/utils";
 import { TagAutocomplete } from "@/components/ui/TagAutocomplete";
 import { useTags } from "@/hooks/useTags";
 import { useAuthStore } from "@/store/auth";
@@ -50,6 +50,10 @@ export const mealSchema = z.object({
       if (!value) return '';
       // Add https:// if no protocol is specified
       return value.includes('://') ? value : `https://${value}`;
+    })
+    // Rendered as a link, so only web URLs (blocks `javascript:` etc.).
+    .refine(value => !value || isHttpUrl(value), {
+      message: "URL must start with http:// or https://",
     })
     .optional(),
   tags: z.string().array().optional(),

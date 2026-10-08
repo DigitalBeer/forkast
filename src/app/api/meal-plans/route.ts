@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
+import {
+  ISO_DATE_REGEX,
+  saveWeekPlan,
+  type PlannedMealInput,
+} from '@/lib/meal-plan/save-plan';
 
 interface SaveMealPlanRequest {
   startDate: string; // ISO date string
@@ -15,67 +21,47 @@ interface SaveMealPlanRequest {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as SaveMealPlanRequest;
+    const body = (await req.json()) as Partial<SaveMealPlanRequest>;
     const { startDate, endDate, meals } = body;
 
-    // Validation
-    if (!startDate || !endDate) {
+    if (
+      typeof startDate !== 'string' ||
+      typeof endDate !== 'string' ||
+      !ISO_DATE_REGEX.test(startDate) ||
+      !ISO_DATE_REGEX.test(endDate)
+    ) {
       return NextResponse.json(
-        { error: 'Missing required fields: startDate and endDate' },
+        { error: 'startDate and endDate are required (YYYY-MM-DD)' },
         { status: 400 },
       );
     }
+    if (meals !== undefined && (typeof meals !== 'object' || meals === null)) {
+      return NextResponse.json({ error: 'Invalid meals' }, { status: 400 });
+    }
 
-    // Initialize Supabase client with user session
-    const supabase = await createSupabaseServerClient();
-
-    // Get authenticated user
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
-    const plannedMeals: Array<{
-      meal_id: string;
-      planned_for_date: string;
-      meal_type: string;
-    }> = [];
-
-    for (const [date, dayMeals] of Object.entries(meals)) {
-      if (dayMeals.breakfast?.id) {
-        plannedMeals.push({
-          meal_id: dayMeals.breakfast.id,
-          planned_for_date: date,
-          meal_type: 'breakfast',
-        });
-      }
-      if (dayMeals.lunch?.id) {
-        plannedMeals.push({
-          meal_id: dayMeals.lunch.id,
-          planned_for_date: date,
-          meal_type: 'lunch',
-        });
-      }
-      if (dayMeals.dinner?.id) {
-        plannedMeals.push({
-          meal_id: dayMeals.dinner.id,
-          planned_for_date: date,
-          meal_type: 'dinner',
-        });
+    const plannedMeals: PlannedMealInput[] = [];
+    for (const [date, dayMeals] of Object.entries(meals ?? {})) {
+      if (!ISO_DATE_REGEX.test(date) || !dayMeals) continue;
+      for (const mealType of ['breakfast', 'lunch', 'dinner'] as const) {
+        const mealId = dayMeals[mealType]?.id;
+        if (mealId) {
+          plannedMeals.push({
+            meal_id: String(mealId),
+            planned_for_date: date,
+            meal_type: mealType,
+          });
+        }
       }
     }
 
-    // Validate meal ownership before creating the plan
-    const mealIds = plannedMeals
-      .map(m => m.meal_id)
-      .filter((id): id is string => Boolean(id));
-
-    const uniqueMealIds = [...new Set(mealIds)];
+    // Validate meal ownership before saving (the planned_meals RLS policy
+    // enforces this too -- this gives a clear 403 instead of a DB error).
+    const uniqueMealIds = [...new Set(plannedMeals.map(m => m.meal_id))];
 
     if (uniqueMealIds.length > 0) {
       const { data: ownedMeals, error: ownershipError } = await supabase
@@ -85,7 +71,7 @@ export async function POST(req: NextRequest) {
         .in('id', uniqueMealIds);
 
       if (ownershipError) {
-        console.error('Error validating meal ownership:', ownershipError);
+        logError('POST /api/meal-plans (ownership)', ownershipError);
         return NextResponse.json(
           { error: 'Failed to validate meal ownership' },
           { status: 500 },
@@ -106,84 +92,27 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // First check if tables exist
-    const { data: _tables, error: tablesError } = await supabase
-      .from('meal_plans')
-      .select('id')
-      .limit(1);
-
-    if (tablesError) {
-      console.error('Table does not exist or is not accessible:', tablesError);
-      return NextResponse.json(
-        {
-          error: `Database table issue: ${tablesError.message}. Please run 'supabase db push' to apply migrations.`,
-        },
-        { status: 500 },
-      );
-    }
-
-    const { data: mealPlan, error: planError } = await supabase
-      .from('meal_plans')
-      .insert({
-        user_id: user.id,
-        start_date: startDate,
-        end_date: endDate,
-      })
-      .select()
-      .single();
-
-    if (planError) {
-      console.error(
-        'Error creating meal plan:',
-        JSON.stringify(planError, null, 2),
-      );
-      console.error('Plan error details:', planError);
-      return NextResponse.json(
-        {
-          error: `Failed to create meal plan: ${planError.message || planError.code || 'Unknown error'}`,
-        },
-        { status: 500 },
-      );
-    }
-
-    // Insert all planned meals
-    if (plannedMeals.length > 0) {
-      const mealsWithPlanId = plannedMeals.map(meal => ({
-        ...meal,
-        meal_plan_id: mealPlan.id,
-      }));
-
-      const { error: mealsError } = await supabase
-        .from('planned_meals')
-        .insert(mealsWithPlanId);
-
-      if (mealsError) {
-        console.error(
-          'Error inserting planned meals:',
-          JSON.stringify(mealsError, null, 2),
-        );
-        // Try to clean up the meal plan if meals failed
-        await supabase.from('meal_plans').delete().eq('id', mealPlan.id);
-        return NextResponse.json(
-          {
-            error: `Failed to save meals: ${mealsError.message || mealsError.code || 'Unknown error'}`,
-          },
-          { status: 500 },
-        );
-      }
-    }
+    // One plan per week: saving a week that already has a plan overwrites it.
+    const { planId, created } = await saveWeekPlan(
+      supabase,
+      user.id,
+      { startDate, endDate },
+      plannedMeals,
+    );
 
     return NextResponse.json(
       {
-        message: 'Meal plan saved successfully',
-        mealPlanId: mealPlan.id,
+        message: created
+          ? 'Meal plan saved successfully'
+          : 'Meal plan updated successfully',
+        mealPlanId: planId,
       },
-      { status: 201 },
+      { status: created ? 201 : 200 },
     );
   } catch (error) {
-    console.error('Error in POST /api/meal-plans:', error);
+    logError('POST /api/meal-plans', error);
     return NextResponse.json(
-      { error: 'Internal server error' },
+      { error: 'Failed to save meal plan' },
       { status: 500 },
     );
   }
@@ -192,18 +121,10 @@ export async function POST(req: NextRequest) {
 // GET endpoint to fetch latest meal plan (or plan for a specific week)
 export async function GET(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    // Get authenticated user
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     // Get the most recent meal plan (or plan for a specific week)
     const weekStart = req.nextUrl.searchParams.get('weekStart');
@@ -234,7 +155,7 @@ export async function GET(req: NextRequest) {
         // No meal plan found
         return NextResponse.json(null, { status: 200 });
       }
-      console.error('Error fetching meal plan:', planError);
+      logError('GET /api/meal-plans', planError);
       return NextResponse.json(
         { error: 'Failed to fetch meal plan' },
         { status: 500 },
@@ -262,7 +183,7 @@ export async function GET(req: NextRequest) {
       .eq('meal_plan_id', mealPlan.id);
 
     if (mealsError) {
-      console.error('Error fetching planned meals:', mealsError);
+      logError('GET /api/meal-plans (planned meals)', mealsError);
       return NextResponse.json(
         { error: 'Failed to fetch planned meals' },
         { status: 500 },
@@ -315,7 +236,7 @@ export async function GET(req: NextRequest) {
       { status: 200 },
     );
   } catch (error) {
-    console.error('Error in GET /api/meal-plans:', error);
+    logError('GET /api/meal-plans', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 },

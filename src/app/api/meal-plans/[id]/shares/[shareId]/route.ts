@@ -1,20 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
 
 export async function DELETE(
   _request: NextRequest,
   { params }: { params: { id: string; shareId: string } }
 ) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    // Get current user
-    const { data: { session }, error: authError } = await supabase.auth.getSession();
-    if (authError || !session?.user) {
-      console.error('Auth error:', authError);
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const mealPlanId = parseInt(params.id);
     const shareId = parseInt(params.shareId);
@@ -49,14 +45,14 @@ export async function DELETE(
       .eq('created_by', user.id);
 
     if (deleteError) {
-      console.error('Error deleting share:', deleteError);
+      logError('Error deleting share', deleteError);
       return NextResponse.json({ error: 'Failed to delete share' }, { status: 500 });
     }
 
     return NextResponse.json({ message: 'Share deleted successfully' });
 
   } catch (error) {
-    console.error('Error in share deletion:', error);
+    logError('Error in share deletion', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

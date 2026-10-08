@@ -1,20 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
 
 export async function GET(
   request: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    // Get current user
-    const { data: { session }, error: authError } = await supabase.auth.getSession();
-    if (authError || !session?.user) {
-      console.error('Auth error:', authError);
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const mealPlanId = parseInt(params.id);
     if (isNaN(mealPlanId)) {
@@ -42,7 +38,7 @@ export async function GET(
       .order('created_at', { ascending: false });
 
     if (sharesError) {
-      console.error('Error fetching shares:', sharesError);
+      logError('Error fetching shares', sharesError);
       return NextResponse.json({ error: 'Failed to fetch shares' }, { status: 500 });
     }
 
@@ -64,7 +60,7 @@ export async function GET(
     return NextResponse.json({ shares: activeShares });
 
   } catch (error) {
-    console.error('Error in shares list:', error);
+    logError('Error in shares list', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

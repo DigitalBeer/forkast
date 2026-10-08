@@ -5,10 +5,11 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MealImage } from '@/components/meals/MealImage';
 import { Sparkles, X, Plus, RefreshCw, AlertCircle } from 'lucide-react';
 
+// Recommendations come from other users' meals. Only the meal name is
+// shared -- never their photos -- so every card shows the placeholder.
 interface UserRecommendation {
     id: string;
     name: string;
-    imageUrl?: string;
     reason: string;
     score: number;
     sourceUserCount: number;
@@ -63,10 +64,7 @@ export function RecommendedMealsCard() {
             const response = await fetch('/api/recommendations/add', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    name: recommendation.name,
-                    imageUrl: recommendation.imageUrl,
-                }),
+                body: JSON.stringify({ name: recommendation.name }),
             });
             if (!response.ok) {
                 const data = await response.json();
@@ -154,7 +152,6 @@ export function RecommendedMealsCard() {
                             {/* Image */}
                             <div className="relative w-40 h-28 rounded-lg overflow-hidden bg-yellow-50">
                                 <MealImage
-                                    src={rec.imageUrl}
                                     alt={rec.name}
                                     size="thumbnail"
                                     mealName={rec.name}

@@ -1,77 +1,26 @@
-import { createServerClient } from '@supabase/ssr';
-import { cookies } from 'next/headers';
-import { redirect } from 'next/navigation';
+import { ConfirmEmailClient } from './ConfirmEmailClient';
+import { ConfirmMessage } from './ConfirmMessage';
 
-export default async function AuthConfirmPage({
+/**
+ * Landing page for Supabase email-confirmation links (?code=...&type=...).
+ *
+ * The code exchange runs in the browser (ConfirmEmailClient): a Server
+ * Component cannot set the session cookies in Next 14, and the PKCE code
+ * verifier lives in the browser that started the sign-up anyway.
+ */
+export default function AuthConfirmPage({
   searchParams,
 }: {
   searchParams: { code?: string; type?: string };
 }) {
-  const code = searchParams.code;
-  const type = searchParams.type;
-
-  if (!code) {
+  if (!searchParams.code) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="text-center max-w-md px-4">
-          <h1 className="text-2xl font-bold text-destructive">Invalid Link</h1>
-          <p className="mt-2 text-muted-foreground">
-            The confirmation code is missing or expired.
-          </p>
-          <a
-            href="/login"
-            className="mt-4 inline-block text-primary hover:underline"
-          >
-            Back to login
-          </a>
-        </div>
-      </div>
+      <ConfirmMessage
+        title="Invalid Link"
+        message="The confirmation code is missing or expired."
+      />
     );
   }
 
-  const cookieStore = await cookies();
-  const supabase = createServerClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      cookies: {
-        getAll() {
-          return cookieStore.getAll();
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) =>
-            cookieStore.set(name, value, options),
-          );
-        },
-      },
-    },
-  );
-
-  const { error } = await supabase.auth.exchangeCodeForSession(code);
-
-  if (error) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="text-center max-w-md px-4">
-          <h1 className="text-2xl font-bold text-destructive">
-            Confirmation Failed
-          </h1>
-          <p className="mt-2 text-muted-foreground">{error.message}</p>
-          <a
-            href="/login"
-            className="mt-4 inline-block text-primary hover:underline"
-          >
-            Back to login
-          </a>
-        </div>
-      </div>
-    );
-  }
-
-  // Success — redirect based on type
-  if (type === 'signup' || type === 'email_change') {
-    redirect('/onboarding');
-  }
-
-  redirect('/');
+  return <ConfirmEmailClient code={searchParams.code} type={searchParams.type} />;
 }

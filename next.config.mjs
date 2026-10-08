@@ -1,9 +1,15 @@
+import { withSentryConfig } from '@sentry/nextjs';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Produces a self-contained build for Docker deployment.
   // See: https://nextjs.org/docs/app/api-reference/config/next-config-js/output
   output: 'standalone',
   productionBrowserSourceMaps: false,
+  experimental: {
+    // Required on Next 14 for src/instrumentation.ts (Sentry server/edge init).
+    instrumentationHook: true,
+  },
   images: {
     remotePatterns: [
       {
@@ -35,10 +41,6 @@ const nextConfig = {
             value: 'nosniff',
           },
           {
-            key: 'X-XSS-Protection',
-            value: '1; mode=block',
-          },
-          {
             key: 'Referrer-Policy',
             value: 'strict-origin-when-cross-origin',
           },
@@ -52,4 +54,10 @@ const nextConfig = {
   },
 };
 
-export default nextConfig;
+// Injects sentry.client.config.ts into the browser bundle. Source map upload
+// is disabled: there is no Sentry auth token in the build environment.
+export default withSentryConfig(nextConfig, {
+  silent: true,
+  telemetry: false,
+  sourcemaps: { disable: true },
+});

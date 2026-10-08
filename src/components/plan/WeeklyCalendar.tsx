@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { format } from 'date-fns';
+import { format, parseISO, addDays } from 'date-fns';
 import { MealSlot } from './MealSlot';
 import { DropConfirmationDialog } from './DropConfirmationDialog';
 import type { Meal, MealType } from '@/types/meal';
@@ -58,8 +58,7 @@ export function WeeklyCalendar({
 
   const days = [];
   for (let i = 0; i < 7; i++) {
-    const date = new Date(weekStart);
-    date.setDate(date.getDate() + i);
+    const date = addDays(parseISO(weekStart), i);
     const dateStr = format(date, 'yyyy-MM-dd');
     days.push({
       date: dateStr,

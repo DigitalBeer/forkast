@@ -101,6 +101,19 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   pantry: ["sauce", "paste", "oil", "stock", "rice", "pasta", "flour", "sugar", "spice", "dried", "canned", "tin"],
 };
 
+const CATEGORY_ENTRIES_LONGEST_FIRST = Object.entries(CATEGORY_MAP).sort(
+  ([a], [b]) => b.length - a.length,
+);
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** True if `word` appears in `text` as a whole word, allowing a plural "s"/"es". */
+function containsWord(text: string, word: string): boolean {
+  return new RegExp(`\\b${escapeRegExp(word)}(?:e?s)?\\b`).test(text);
+}
+
 export function categorizeIngredient(name: string): string {
   const key = name.toLowerCase().trim().replace(/^["'\s]+/, ""); // Remove leading quotes and spaces
   
@@ -109,22 +122,36 @@ export function categorizeIngredient(name: string): string {
     return CATEGORY_MAP[key];
   }
   
-  // Partial match - check if any key is contained in the name
-  for (const [ingredient, category] of Object.entries(CATEGORY_MAP)) {
-    if (key.includes(ingredient) || ingredient.includes(key)) {
+  // Whole-word match, longest known ingredient first so "olive oil" beats
+  // "oil" and "eggplant" is not read as "egg". Plain substring matching
+  // used to file "graham crackers" under meat (ham) and "cornflour" under
+  // produce (corn).
+  for (const [ingredient, category] of CATEGORY_ENTRIES_LONGEST_FIRST) {
+    if (containsWord(key, ingredient)) {
       return category;
     }
   }
-  
-  // Keyword-based fallback
-  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-    for (const keyword of keywords) {
-      if (key.includes(keyword)) {
+
+  // Reverse direction: the name is a whole word of a known ingredient
+  // ("thigh" -> "chicken thigh"). Short names are skipped so that e.g. "on"
+  // or "tin" cannot match half the map.
+  if (key.length >= 4) {
+    for (const [ingredient, category] of CATEGORY_ENTRIES_LONGEST_FIRST) {
+      if (containsWord(ingredient, key)) {
         return category;
       }
     }
   }
-  
+
+  // Keyword-based fallback
+  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+    for (const keyword of keywords) {
+      if (containsWord(key, keyword)) {
+        return category;
+      }
+    }
+  }
+
   return "other";
 }
 

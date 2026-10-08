@@ -42,8 +42,8 @@ ENV NEXT_PUBLIC_APP_VERSION=$NEXT_PUBLIC_APP_VERSION
 # Disable Next.js telemetry during the build
 ENV NEXT_TELEMETRY_DISABLED=1
 
-# --no-lint: test files are excluded via .dockerignore, but this
-# prevents any remaining lint warnings from breaking the build.
+# --no-lint: lint (including tests) already runs in CI before this image is
+# built, so it isn't repeated here.
 RUN npx next build --no-lint
 
 # =============================================================================

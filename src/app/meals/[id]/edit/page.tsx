@@ -8,50 +8,7 @@ import { getMeal, upsertMeal } from "@/lib/data/meals";
 import { toast } from "sonner";
 import { PaperPage } from "@/components/layout/PaperPage";
 
-import type { Meal } from "@/types/meal";
-
-type IngredientFormValue = {
-  name: string;
-  quantity: number;
-  unit: string;
-};
-
-function normalizeIngredients(value: unknown): IngredientFormValue[] {
-  if (!value) return [];
-
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value) as unknown;
-      return normalizeIngredients(parsed);
-    } catch {
-      return [];
-    }
-  }
-
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => {
-        if (!item || typeof item !== 'object') return null;
-        const obj = item as Record<string, unknown>;
-        const name = typeof obj.name === 'string' ? obj.name : '';
-        const unit = typeof obj.unit === 'string' ? obj.unit : '';
-        const rawQty = obj.quantity;
-        const qtyNumber =
-          typeof rawQty === 'number'
-            ? rawQty
-            : typeof rawQty === 'string'
-              ? Number.parseFloat(rawQty)
-              : NaN;
-        const quantity = Number.isFinite(qtyNumber) && qtyNumber > 0 ? qtyNumber : 1;
-
-        if (!name || !unit) return null;
-        return { name, quantity, unit } satisfies IngredientFormValue;
-      })
-      .filter((x): x is IngredientFormValue => x !== null);
-  }
-
-  return [];
-}
+import { parseIngredients, type Meal } from "@/types/meal";
 
 export default function EditMealPage() {
   const router = useRouter();
@@ -106,8 +63,9 @@ export default function EditMealPage() {
     meal_type: meal.meal_type,
     description: meal.description ?? "",
     tags: meal.tags ?? [],
-    ingredients: normalizeIngredients(meal.ingredients),
+    ingredients: parseIngredients(meal.ingredients),
     instructions: meal.instructions ?? "",
+    sourceUrl: meal.sourceUrl ?? "",
     image_url: meal.image_url ?? "",
   };
 

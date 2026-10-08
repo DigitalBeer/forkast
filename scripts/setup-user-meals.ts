@@ -2,8 +2,8 @@
  * User Setup Script: Premium + Meal Inventory
  *
  * Sets the user to premium (unlimited meals) and populates their personal meal inventory.
- * Run with: npm run setup:user -- mat.deegee@gmail.com
- *   or directly: dotenv -e .env.local -- tsx scripts/setup-user-meals.ts mat.deegee@gmail.com
+ * Run with: npm run setup:user -- you@example.com
+ *   or directly: dotenv -e .env.local -- tsx scripts/setup-user-meals.ts you@example.com
  */
 
 import { createClient } from '@supabase/supabase-js';
@@ -111,7 +111,11 @@ async function addMeals(userId: string) {
 }
 
 async function main() {
-  const userEmail = process.argv[2] ?? 'mat.deegee@gmail.com';
+  const userEmail = process.argv[2];
+  if (!userEmail) {
+    console.error('Usage: npm run setup:user -- <email>');
+    process.exit(1);
+  }
 
   console.log(`\n👤 Looking up user: ${userEmail}`);
 

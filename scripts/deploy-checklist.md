@@ -23,7 +23,6 @@ Verify all required build-time variables are set in `.env.docker`:
 These are set in the Unraid Docker container configuration (not baked into the image):
 
 - [ ] `SUPABASE_SERVICE_ROLE_KEY` — Supabase service role key (secret!)
-- [ ] `EDGE_SERVICE_ROLE_KEY` — Edge function auth key
 - [ ] `STRIPE_SECRET_KEY` — Stripe API key (if using payments)
 - [ ] `STRIPE_PRICE_ID` — Stripe subscription price ID (if using payments)
 - [ ] `STRIPE_WEBHOOK_SECRET` — Stripe webhook signing secret (if using webhooks)

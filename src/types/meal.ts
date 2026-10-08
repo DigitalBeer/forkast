@@ -12,11 +12,59 @@ export interface Meal {
   image_url?: string;
   sourceUrl?: string;
   tags: string[];
-  ingredients?: Ingredient[] | string; // Allow both array and string formats
+  ingredients?: Ingredient[];
   instructions?: string;
   created_at?: string;
   last_prepared?: string; // ISO date string
   usage_count?: number;
+}
+
+/**
+ * The single place that turns a stored `ingredients` value into
+ * `Ingredient[]`. `meals.ingredients` is jsonb, but older rows hold a
+ * JSON-encoded string, and some very old data is plain comma-separated text,
+ * so accept all three. Items without a name are dropped; a missing or invalid
+ * quantity becomes 1 and a missing unit becomes ''.
+ */
+export function parseIngredients(value: unknown): Ingredient[] {
+  if (value === null || value === undefined) return [];
+
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (!text) return [];
+    try {
+      return parseIngredients(JSON.parse(text));
+    } catch {
+      return text
+        .split(',')
+        .map(part => part.trim())
+        .filter(Boolean)
+        .map(name => ({ name, quantity: 1, unit: '' }));
+    }
+  }
+
+  if (!Array.isArray(value)) return [];
+
+  return value.flatMap(item => {
+    if (!item || typeof item !== 'object') return [];
+    const obj = item as Record<string, unknown>;
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!name) return [];
+    const rawQty = obj.quantity ?? obj.amount;
+    const qty =
+      typeof rawQty === 'number'
+        ? rawQty
+        : typeof rawQty === 'string'
+          ? Number.parseFloat(rawQty)
+          : NaN;
+    return [
+      {
+        name,
+        quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
+        unit: typeof obj.unit === 'string' ? obj.unit : '',
+      },
+    ];
+  });
 }
 
 // Meal shape returned by the meal-plans API (uses `type`/`thumbnail` instead of `meal_type`/`image_url`)
@@ -48,14 +96,13 @@ export interface MealSuggestionFilters {
 }
 
 export interface MealSuggestionRequest {
-  startDate?: string;  // ISO date string
-  days?: number;       // Number of days to plan for
   filters?: MealSuggestionFilters;
 }
 
+// Shape returned by the get-meal-suggestions edge function
+// (supabase/functions/_shared/suggestions.ts).
 export interface MealSuggestionResponse {
-  date: string;       // ISO date string
-  mealType: string;   // e.g., "breakfast", "lunch", "dinner"
+  mealType: string;   // the meal's own type, e.g. "Dinner"
   meal: Meal;         // The suggested meal object
   reason?: string;    // Optional explanation for the suggestion
 }

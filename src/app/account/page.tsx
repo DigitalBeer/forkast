@@ -6,6 +6,12 @@ import { useRouter } from 'next/navigation';
 import { Crown, CreditCard, Calendar, AlertCircle } from 'lucide-react';
 import Link from 'next/link';
 import { PaperPage } from '@/components/layout/PaperPage';
+import { toast } from 'sonner';
+import {
+  FREE_TIER_MEAL_LIMIT,
+  FREE_TIER_WARNING_THRESHOLD,
+  PREMIUM_PRICE_LABEL,
+} from '@/lib/subscription';
 
 interface SubscriptionData {
   subscription_status: 'free' | 'premium';
@@ -60,6 +66,8 @@ export default function AccountPage() {
     if (response.ok) {
       const { url } = await response.json();
       window.location.href = url;
+    } else {
+      toast.error('Could not open billing settings. Please try again.');
     }
   };
 
@@ -98,7 +106,7 @@ export default function AccountPage() {
                   {isPremium ? 'Premium Plan' : 'Free Plan'}
                 </h2>
                 <p className="text-sm text-gray-600">
-                  {isPremium ? '£4.99/month' : 'Limited to 42 meals'}
+                  {isPremium ? PREMIUM_PRICE_LABEL : `Limited to ${FREE_TIER_MEAL_LIMIT} meals`}
                 </p>
               </div>
             </div>
@@ -129,14 +137,14 @@ export default function AccountPage() {
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-gray-600">Meals used</span>
               <span className="text-sm font-semibold text-gray-900">
-                {mealCount} {isPremium ? '(unlimited)' : '/ 42'}
+                {mealCount} {isPremium ? '(unlimited)' : `/ ${FREE_TIER_MEAL_LIMIT}`}
               </span>
             </div>
             {!isPremium && (
               <div className="w-full bg-gray-200 rounded-full h-2">
                 <div 
                   className="bg-green-600 h-2 rounded-full transition-all"
-                  style={{ width: `${Math.min((mealCount / 42) * 100, 100)}%` }}
+                  style={{ width: `${Math.min((mealCount / FREE_TIER_MEAL_LIMIT) * 100, 100)}%` }}
                 />
               </div>
             )}
@@ -169,7 +177,7 @@ export default function AccountPage() {
         )}
 
         {/* Free Tier Warning */}
-        {!isPremium && mealCount >= 35 && (
+        {!isPremium && mealCount >= FREE_TIER_WARNING_THRESHOLD && (
           <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
             <div className="flex items-start gap-3">
               <AlertCircle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
@@ -178,7 +186,7 @@ export default function AccountPage() {
                   Approaching Meal Limit
                 </h3>
                 <p className="text-sm text-yellow-800 mb-3">
-                  You have {42 - mealCount} meal{42 - mealCount === 1 ? '' : 's'} remaining on the free tier.
+                  You have {FREE_TIER_MEAL_LIMIT - mealCount} meal{FREE_TIER_MEAL_LIMIT - mealCount === 1 ? '' : 's'} remaining on the free tier.
                   Upgrade to Premium for unlimited meals.
                 </p>
                 <Link

@@ -1,26 +1,36 @@
 import { createClient } from "@/lib/supabase/client";
 import type { MealFormInputs } from "@/components/meals/MealForm";
 import type { Meal } from "@/types/meal";
-import { MEAL_TYPES } from "@/types/meal";
+import { MEAL_TYPES, parseIngredients } from "@/types/meal";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-// Define schema for LocalStorage format to ensure type safety
+/** localStorage key for signed-out users' meals (name kept for existing data). */
+export const LOCAL_MEALS_KEY = "bmad_meals";
+
+const ingredientSchema = z.object({
+  name: z.string(),
+  quantity: z.number().optional(),
+  unit: z.string().optional(),
+});
+
+// Shape of a meal stored in localStorage. `ingredients` is the structured
+// array the meal form produces; a plain string is still accepted for meals
+// saved by older versions of the app.
 const localStorageMealSchema = z.object({
   id: z.string(),
   name: z.string(),
-  meal_type: z.enum(['Breakfast', 'Lunch', 'Dinner', 'Snack']).optional(),
+  meal_type: z.enum(MEAL_TYPES).optional(),
   description: z.string().optional(),
   sourceUrl: z.string().optional(),
   tags: z.array(z.string()).optional(),
-  ingredients: z.string().optional(),
+  ingredients: z.union([z.string(), z.array(ingredientSchema)]).optional(),
   instructions: z.string().optional(),
   image_url: z.string().optional(),
   last_prepared: z.string().optional(),
-  usage_count: z.number().optional()
+  usage_count: z.number().optional(),
+  created_at: z.string().optional(),
 });
-
-const LOCAL_KEY = "bmad_meals";
 
 // --- Base Adapter --- //
 
@@ -28,9 +38,21 @@ export type StorableMeal = MealFormInputs & { id: string };
 
 export interface StorageAdapter {
   upsert(item: MealFormInputs, id?: string, userId?: string): Promise<StorableMeal | undefined>;
-  get(id: string): Promise<StorableMeal | undefined>;
+  get(id: string): Promise<Meal | undefined>;
   getAll(): Promise<Meal[]>;
   delete(id: string): Promise<void>;
+}
+
+/** Convert a `meals` row (snake_case, jsonb ingredients) into a `Meal`. */
+export function mealFromRow(row: Record<string, unknown>): Meal {
+  const { source_url, ...rest } = row;
+  return {
+    ...(rest as unknown as Meal),
+    id: String(row.id),
+    tags: Array.isArray(row.tags) ? (row.tags as string[]) : [],
+    ingredients: parseIngredients(row.ingredients),
+    sourceUrl: typeof source_url === "string" ? source_url : undefined,
+  };
 }
 
 // --- Supabase Adapter --- //
@@ -38,9 +60,7 @@ export interface StorageAdapter {
 class SupabaseAdapter implements StorageAdapter {
   private client?: SupabaseClient;
 
-  // Accepts an injected Supabase client (e.g. a server client from a server
-  // action) so this adapter also works outside the browser. Defaults to the
-  // browser client for existing client-side callers.
+  // Accepts an injected Supabase client; defaults to the browser client.
   constructor(client?: SupabaseClient) {
     this.client = client;
   }
@@ -51,37 +71,17 @@ class SupabaseAdapter implements StorageAdapter {
 
   async upsert(data: MealFormInputs, id?: string, userId?: string) {
     const supabase = this.getClient();
-
-    // Prefer an already-uploaded URL (set by the /api/upload/meal-image endpoint)
-    let imageUrl: string | undefined = (data as { image_url?: string }).image_url || undefined;
-
-    // Fallback: upload a raw File when image_url is not set (e.g. server-side path)
-    if (!imageUrl) {
-      const maybeImage = (data as { image?: unknown }).image;
-      if (maybeImage instanceof File && userId) {
-        const file = maybeImage;
-        const ext = file.type === 'image/webp' ? 'webp' : file.type === 'image/png' ? 'png' : 'jpg';
-        const filename = `${userId}/${crypto.randomUUID()}.${ext}`;
-        const { error: uploadError } = await supabase.storage.from("meal-images").upload(filename, file, {
-          upsert: false,
-          contentType: file.type,
-        });
-        if (uploadError && uploadError.message !== "The resource already exists") throw uploadError;
-        const { data: publicUrl } = supabase.storage.from("meal-images").getPublicUrl(filename);
-        imageUrl = publicUrl.publicUrl;
-      }
-    }
-
     const payload = {
       id,
       user_id: userId,
       name: data.name,
-      meal_type: (data as { meal_type?: string }).meal_type,
+      meal_type: data.meal_type,
       description: data.description,
       tags: data.tags ?? [],
-      ingredients: data.ingredients,
+      ingredients: parseIngredients(data.ingredients),
       instructions: data.instructions,
-      image_url: imageUrl,
+      image_url: (data as { image_url?: string }).image_url || undefined,
+      source_url: data.sourceUrl || null,
     };
     const { data: meal, error } = await supabase.from("meals").upsert(payload).select().single();
     if (error) throw error;
@@ -92,15 +92,14 @@ class SupabaseAdapter implements StorageAdapter {
     const supabase = this.getClient();
     const { data, error } = await supabase.from("meals").select("*").eq("id", id).maybeSingle();
     if (error) throw error;
-    return data as StorableMeal | undefined;
+    return data ? mealFromRow(data) : undefined;
   }
 
   async getAll(): Promise<Meal[]> {
     const supabase = this.getClient();
     const { data, error } = await supabase.from("meals").select("*");
     if (error) throw error;
-    // The data from supabase is the full Meal object, so we can cast it directly.
-    return data as Meal[];
+    return (data ?? []).map(mealFromRow);
   }
 
   async delete(id: string) {
@@ -121,7 +120,8 @@ class LocalStorageAdapter implements StorageAdapter {
       );
     }
     try {
-      return JSON.parse(localStorage.getItem(LOCAL_KEY) ?? "[]");
+      const parsed = JSON.parse(localStorage.getItem(LOCAL_MEALS_KEY) ?? "[]");
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
     }
@@ -134,7 +134,7 @@ class LocalStorageAdapter implements StorageAdapter {
         "Server code must use SupabaseAdapter with an authenticated user.",
       );
     }
-    localStorage.setItem(LOCAL_KEY, JSON.stringify(meals));
+    localStorage.setItem(LOCAL_MEALS_KEY, JSON.stringify(meals));
   }
 
   async upsert(data: MealFormInputs, id?: string, _userId?: string) {
@@ -146,7 +146,7 @@ class LocalStorageAdapter implements StorageAdapter {
       }
     } else {
       const newId = crypto.randomUUID();
-      meals.push({ ...data, id: newId });
+      meals.push({ ...data, id: newId, created_at: new Date().toISOString() } as StorableMeal);
       id = newId;
     }
     this.writeLocal(meals);
@@ -154,28 +154,26 @@ class LocalStorageAdapter implements StorageAdapter {
   }
 
   async get(id: string) {
-    const meals = this.readLocal();
-    return meals.find((m) => m.id === id);
+    return (await this.getAll()).find((m) => m.id === id);
   }
 
   async getAll(): Promise<Meal[]> {
-    const storableMeals = this.readLocal();
-    // Validate and map LocalStorageMeal to Meal using Zod schema
-    return storableMeals
-      .map(sm => {
-        const validation = localStorageMealSchema.safeParse(sm);
+    return this.readLocal()
+      .map(stored => {
+        const validation = localStorageMealSchema.safeParse(stored);
         if (!validation.success) {
-          console.warn('Invalid meal data in localStorage:', sm, validation.error);
+          console.warn('Invalid meal data in localStorage:', validation.error.message);
           return null;
         }
         const validated = validation.data;
         return {
           ...validated,
-          // Ensure required Meal fields exist with proper defaults
           meal_type: validated.meal_type ?? MEAL_TYPES[0],
           description: validated.description ?? "",
           tags: validated.tags ?? [],
-          ingredients: validated.ingredients ? this.parseIngredients(validated.ingredients) : [],
+          ingredients: typeof validated.ingredients === "string"
+            ? this.parseLegacyIngredients(validated.ingredients)
+            : parseIngredients(validated.ingredients),
           instructions: validated.instructions ?? "",
           sourceUrl: validated.sourceUrl ?? "",
         } as Meal;
@@ -183,38 +181,27 @@ class LocalStorageAdapter implements StorageAdapter {
       .filter((meal): meal is Meal => meal !== null);
   }
 
-  private parseIngredients(ingredientsStr: string): Meal['ingredients'] {
-    try {
-      // Simple parsing of ingredients string to array
-      if (!ingredientsStr || ingredientsStr.trim() === '') return [];
-      // This is a basic parser - you might want to enhance it based on your format
-      return ingredientsStr.split(',').map(ing => {
-        const parts = ing.trim().split(' ');
-        if (parts.length >= 2) {
-          const quantity = parseFloat(parts[0]);
-          const unit = parts[1];
-          const name = parts.slice(2).join(' ');
-          return {
-            name: name || ing.trim(),
-            quantity: isNaN(quantity) ? 1 : quantity,
-            unit: unit || 'unit'
-          };
-        }
+  /** Older app versions stored "2 cups flour, 1 egg" as a single string. */
+  private parseLegacyIngredients(ingredientsStr: string): Meal['ingredients'] {
+    if (!ingredientsStr.trim()) return [];
+    return ingredientsStr.split(',').map(ing => {
+      const parts = ing.trim().split(' ');
+      if (parts.length >= 2) {
+        const quantity = parseFloat(parts[0]);
+        const unit = parts[1];
+        const name = parts.slice(2).join(' ');
         return {
-          name: ing.trim(),
-          quantity: 1,
-          unit: 'unit'
+          name: name || ing.trim(),
+          quantity: isNaN(quantity) ? 1 : quantity,
+          unit: unit || 'unit'
         };
-      });
-    } catch {
-      return [];
-    }
+      }
+      return { name: ing.trim(), quantity: 1, unit: 'unit' };
+    });
   }
 
   async delete(id: string) {
-    let meals = this.readLocal();
-    meals = meals.filter((m) => m.id !== id);
-    this.writeLocal(meals);
+    this.writeLocal(this.readLocal().filter((m) => m.id !== id));
   }
 }
 
@@ -227,6 +214,6 @@ function getMealAdapter(isAuthenticated: boolean, client?: SupabaseClient): Stor
   return new LocalStorageAdapter();
 }
 
-// Internal exports for meals.ts only - not for public API
+// Internal exports for meals.ts and anonymousDataMigration.ts only
 /** @internal */
 export { SupabaseAdapter, LocalStorageAdapter, getMealAdapter };

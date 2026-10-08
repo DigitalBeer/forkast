@@ -5,6 +5,7 @@ import { format, parseISO } from 'date-fns';
 import { Calendar } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
+import { parseIngredients } from '@/types/meal';
 
 interface SharedMeal {
   id: string;
@@ -103,13 +104,6 @@ export default function SharedMealPlanPage({
     if (dayMeals?.dinner) totalMeals++;
   });
 
-  const formatIngredients = (ingredients: unknown): string => {
-    if (typeof ingredients === 'string') {
-      return ingredients;
-    }
-    return JSON.stringify(ingredients);
-  };
-
   const renderMealCard = (meal: SharedMeal, mealType: string) => (
     <div
       key={`${meal.id}-${mealType}`}
@@ -142,9 +136,13 @@ export default function SharedMealPlanPage({
               <h5 className="text-sm font-medium text-gray-900 mb-1">
                 Ingredients
               </h5>
-              <div className="text-sm text-gray-600">
-                {formatIngredients(meal.ingredients)}
-              </div>
+              <ul className="text-sm text-gray-600 list-disc ml-5 space-y-0.5">
+                {parseIngredients(meal.ingredients).map((ing, idx) => (
+                  <li key={`${ing.name}-${idx}`}>
+                    {[ing.quantity, ing.unit, ing.name].filter(Boolean).join(' ')}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {meal.instructions && (

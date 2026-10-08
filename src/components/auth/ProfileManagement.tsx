@@ -100,54 +100,19 @@ export default function ProfileManagement() {
     setError(null);
 
     const supabase = createClient();
-    
-    // Build update object - only include preference fields if they exist in the schema
-    const updateData: Record<string, unknown> = {
-      full_name: fullName,
-      updated_at: new Date().toISOString(),
-    };
-
-    // Try to update with all fields
-    const fullUpdateData = {
-      ...updateData,
-      dietary_preferences: dietaryPreferences,
-      measurement_system: measurementSystem,
-    };
-    
-    const { error, data: _updateResult } = await supabase
+    const { error } = await supabase
       .from("profiles")
-      .update(fullUpdateData)
-      .eq("id", user.id)
-      .select();
+      .update({
+        full_name: fullName,
+        dietary_preferences: dietaryPreferences,
+        measurement_system: measurementSystem,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", user.id);
 
     if (error) {
-      // Check if it's a column error (migration not applied)
-      const isColumnError = (
-        error.code === '42703' || 
-        error.code === 'PGRST204' ||
-        error.message?.includes('dietary_preferences') ||
-        error.message?.includes('measurement_system') ||
-        error.message?.includes('column')
-      );
-      
-      if (isColumnError) {
-        console.warn("Preference columns not found, updating name only:", error.message);
-        const result = await supabase
-          .from("profiles")
-          .update(updateData)
-          .eq("id", user.id)
-          .select();
-        
-        if (result.error) {
-          setError("Error updating profile");
-          console.error("Error updating profile:", result.error);
-        } else {
-          setMessage("Profile updated (preferences require DB migration)");
-        }
-      } else {
-        setError("Error updating profile");
-        console.error("Error updating profile:", error);
-      }
+      setError("Error updating profile");
+      console.error("Error updating profile:", error.message);
     } else {
       setMessage("Profile updated successfully");
     }

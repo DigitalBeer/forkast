@@ -227,3 +227,16 @@ describe('aggregateFromMeals', () => {
     expect(result).toHaveLength(1);
   });
 });
+describe('categorizeIngredient whole-word matching (REMEDIATION-PLAN-2 BUG-11a)', () => {
+  it.each([
+    ['graham crackers', 'other'],
+    ['cornflour', 'other'],
+    ['eggplant', 'produce'],
+    ['olive oil', 'pantry'],
+    ['red onions', 'produce'],
+    ['chicken thighs', 'meat'],
+    ['tomatoes', 'produce'],
+  ])('%s -> %s', (name, category) => {
+    expect(categorizeIngredient(name)).toBe(category);
+  });
+});

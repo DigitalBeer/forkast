@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { parseISO } from 'date-fns';
 import Link from 'next/link';
 import { ArrowLeft, Printer } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -83,8 +84,8 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
 
     const formatDateRange = () => {
         if (!mealPlan) return '';
-        const start = new Date(mealPlan.startDate);
-        const end = new Date(mealPlan.endDate);
+        const start = parseISO(mealPlan.startDate);
+        const end = parseISO(mealPlan.endDate);
         const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
         return `${start.toLocaleDateString('en-US', options)} - ${end.toLocaleDateString('en-US', { ...options, year: 'numeric' })}`;
     };

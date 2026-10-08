@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { format, parseISO } from 'date-fns';
+import { format, parseISO, startOfWeek } from 'date-fns';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Share2 } from 'lucide-react';
@@ -89,7 +89,13 @@ export function MealPlanDetail({ mealPlanId }: { mealPlanId: string }) {
 
     setIsDuplicating(true);
     try {
-      const response = await fetch(`/api/meal-plans/${mealPlanId}/duplicate`, { method: 'POST' });
+      // Copies into the first week from this one that has no plan yet.
+      const fromWeekStart = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd');
+      const response = await fetch(`/api/meal-plans/${mealPlanId}/duplicate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fromWeekStart }),
+      });
       if (!response.ok) {
         if (response.status === 401) {
           throw new Error('Please log in to duplicate this meal plan');
@@ -97,8 +103,8 @@ export function MealPlanDetail({ mealPlanId }: { mealPlanId: string }) {
         throw new Error('Failed to duplicate meal plan');
       }
 
-      const payload = (await response.json()) as { mealPlanId: string };
-      toast.success('Meal plan duplicated');
+      const payload = (await response.json()) as { mealPlanId: string; weekStart: string };
+      toast.success(`Meal plan copied to the week of ${format(parseISO(payload.weekStart), 'd MMM')}`);
       router.push(`/meal-plans/${payload.mealPlanId}`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to duplicate meal plan');

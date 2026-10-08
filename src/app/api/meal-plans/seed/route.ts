@@ -1,28 +1,46 @@
 import { NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { format, addDays, startOfWeek } from 'date-fns';
+import { format, addDays, parseISO, startOfWeek } from 'date-fns';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
 import { toDbMealType } from '@/types/meal';
+import { saveWeekPlan, type PlannedMealInput } from '@/lib/meal-plan/save-plan';
 
+/**
+ * Create a starter plan for the current week from the user's own meals.
+ * Called once after sign-up. Never overwrites a plan that already exists
+ * for the week.
+ */
 export async function POST() {
   try {
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-
-    if (!session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const user = session.user;
-    const today = new Date();
-    const weekStart = format(
-      startOfWeek(today, { weekStartsOn: 1 }),
-      'yyyy-MM-dd',
-    );
-    const weekEnd = format(addDays(new Date(weekStart), 6), 'yyyy-MM-dd');
+    const weekStart = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd');
+    // parseISO keeps 'yyyy-MM-dd' in local time (new Date(...) would be UTC).
+    const weekStartDate = parseISO(weekStart);
+    const weekEnd = format(addDays(weekStartDate, 6), 'yyyy-MM-dd');
 
-    // Fetch user's meals
+    const { data: existingPlan, error: existingError } = await supabase
+      .from('meal_plans')
+      .select('id')
+      .eq('user_id', user.id)
+      .eq('start_date', weekStart)
+      .limit(1)
+      .maybeSingle();
+
+    if (existingError) {
+      logError('POST /api/meal-plans/seed (existing)', existingError);
+      return NextResponse.json({ error: 'Failed to create plan' }, { status: 500 });
+    }
+    if (existingPlan) {
+      return NextResponse.json(
+        { success: true, planId: existingPlan.id, existing: true },
+        { status: 200 },
+      );
+    }
+
     const { data: meals, error: mealsError } = await supabase
       .from('meals')
       .select('id, name, meal_type, image_url')
@@ -31,7 +49,7 @@ export async function POST() {
       .limit(50);
 
     if (mealsError) {
-      console.error('Error fetching meals for seed:', mealsError);
+      logError('POST /api/meal-plans/seed (meals)', mealsError);
       return NextResponse.json(
         { error: 'Failed to fetch meals' },
         { status: 500 },
@@ -46,88 +64,33 @@ export async function POST() {
       byType[type].push(meal);
     }
 
-    // Build plan: one per day for 7 days
-    const planMeals: Record<
-      string,
-      Partial<Record<string, { id: string; name: string }>>
-    > = {};
-    const days = Array.from({ length: 7 }, (_, i) =>
-      format(addDays(new Date(weekStart), i), 'yyyy-MM-dd'),
-    );
+    // One meal per slot per day for 7 days, cycling through each type's pool.
     const mealTypes = (['Breakfast', 'Lunch', 'Dinner'] as const).map(toDbMealType);
-
-    for (let i = 0; i < days.length; i++) {
-      const date = days[i];
-      planMeals[date] = {};
+    const plannedMeals: PlannedMealInput[] = [];
+    for (let i = 0; i < 7; i++) {
+      const date = format(addDays(weekStartDate, i), 'yyyy-MM-dd');
       for (const type of mealTypes) {
         const pool = byType[type] || [];
         if (pool.length > 0) {
-          const meal = pool[i % pool.length];
-          planMeals[date][type] = {
-            id: meal.id.toString(),
-            name: meal.name,
-          };
-        }
-      }
-    }
-
-    // Insert plan
-    const { data: plan, error: planError } = await supabase
-      .from('meal_plans')
-      .insert({
-        user_id: user.id,
-        start_date: weekStart,
-        end_date: weekEnd,
-      })
-      .select()
-      .single();
-
-    if (planError || !plan) {
-      console.error('Error creating seed plan:', planError);
-      return NextResponse.json(
-        { error: 'Failed to create plan' },
-        { status: 500 },
-      );
-    }
-
-    // Insert planned_meals
-    const plannedMeals: Array<{
-      meal_plan_id: number;
-      meal_id: string;
-      planned_for_date: string;
-      meal_type: string;
-    }> = [];
-
-    for (const [date, dayMeals] of Object.entries(planMeals)) {
-      for (const [mealType, meal] of Object.entries(dayMeals || {})) {
-        if (meal) {
           plannedMeals.push({
-            meal_plan_id: plan.id as number,
-            meal_id: meal.id,
+            meal_id: String(pool[i % pool.length].id),
             planned_for_date: date,
-            meal_type: mealType,
+            meal_type: type,
           });
         }
       }
     }
 
-    if (plannedMeals.length > 0) {
-      const { error: insertError } = await supabase
-        .from('planned_meals')
-        .insert(plannedMeals);
-
-      if (insertError) {
-        console.error('Failed to insert planned meals:', insertError);
-        // Best-effort: don't fail the whole request
-      }
-    }
-
-    return NextResponse.json(
-      { success: true, planId: plan.id },
-      { status: 201 },
+    const { planId } = await saveWeekPlan(
+      supabase,
+      user.id,
+      { startDate: weekStart, endDate: weekEnd },
+      plannedMeals,
     );
+
+    return NextResponse.json({ success: true, planId }, { status: 201 });
   } catch (error) {
-    console.error('Error in POST /api/meal-plans/seed:', error);
+    logError('POST /api/meal-plans/seed', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 },

@@ -11,6 +11,8 @@ import { useRouter as nextUseRouter } from "next/navigation";
 import { ConfirmationModal } from "@/components/common/ConfirmationModal";
 import { toast } from "sonner";
 import { deleteMealAction, duplicateMealAction } from "@/app/actions/mealActions";
+import { deleteLocalMeal, duplicateLocalMeal } from "@/lib/data/meals";
+import { useAuthStore } from "@/store/auth";
 
 function sortMeals(meals: Meal[], sort: string): Meal[] {
   switch (sort) {
@@ -40,7 +42,8 @@ function sortMeals(meals: Meal[], sort: string): Meal[] {
 const PAGE_SIZE = 20;
 
 export function MealsList() {
-  const { meals, setMeals: setOptimisticMeals, addMealToPlan, loading, error } = useMeals();
+  const { meals, setMeals: setOptimisticMeals, addMealToPlan, loading, error, refetch } = useMeals();
+  const user = useAuthStore(s => s.user);
   const router = nextUseRouter();
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
@@ -90,11 +93,13 @@ export function MealsList() {
     setOptimisticMeals(currentMeals => currentMeals.filter(m => m.id !== mealId));
     setMealToDelete(null);
 
-    const result = await deleteMealAction(mealId);
+    // Signed-in meals live in Supabase; signed-out meals in localStorage.
+    const result = user
+      ? await deleteMealAction(mealId)
+      : await deleteLocalMeal(mealId);
 
     if (result.success) {
       toast.success(`Meal "${mealToDelete.name}" deleted successfully.`);
-      // No need to call the hook's deleteMeal since the action handles it
     } else {
       toast.error(`Failed to delete meal: ${result.error}`);
       setOptimisticMeals(originalMeals);
@@ -102,26 +107,29 @@ export function MealsList() {
   };
 
   const handleDuplicate = async (meal: Meal) => {
-    // Create duplicate locally with new ID
-    const duplicatedMeal: Meal = {
-      ...meal,
-      id: crypto.randomUUID(),
-      name: `${meal.name} (Copy)`,
-      last_prepared: undefined,
-      usage_count: 0
-    };
+    let copy: Meal | undefined;
+    let errorMessage: string | undefined;
 
-    // Optimistically add to UI
-    setOptimisticMeals(currentMeals => [...currentMeals, duplicatedMeal]);
-    toast.success(`Meal "${meal.name}" duplicated successfully.`);
-
-    // If authenticated, also save to Supabase in background
-    try {
-      await duplicateMealAction(meal.id);
-    } catch (error) {
-      console.warn('Background sync to Supabase failed:', error);
-      // Don't show error to user since local duplication succeeded
+    if (user) {
+      const result = await duplicateMealAction(meal.id);
+      copy = result.meal;
+      errorMessage = result.error;
+    } else {
+      const result = await duplicateLocalMeal(meal);
+      errorMessage = result.error;
+      if (result.success) await refetch();
     }
+
+    if (errorMessage) {
+      toast.error(`Failed to duplicate meal: ${errorMessage}`);
+      return;
+    }
+
+    if (copy) {
+      const savedCopy = copy;
+      setOptimisticMeals(currentMeals => [savedCopy, ...currentMeals]);
+    }
+    toast.success(`Meal "${meal.name}" duplicated successfully.`);
   };
 
   if (loading) return <div>Loading meals...</div>;

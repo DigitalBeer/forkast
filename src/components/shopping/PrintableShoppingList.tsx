@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { parseISO } from 'date-fns';
 import type { ShoppingListItem } from '@/lib/shopping/aggregate';
 
 interface MealPlanDetails {
@@ -41,8 +42,8 @@ export function PrintableShoppingList({
     if (!mealPlan) return null;
 
     const formatDateRange = () => {
-        const start = new Date(mealPlan.startDate);
-        const end = new Date(mealPlan.endDate);
+        const start = parseISO(mealPlan.startDate);
+        const end = parseISO(mealPlan.endDate);
         const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
         return `${start.toLocaleDateString('en-US', options)} - ${end.toLocaleDateString('en-US', { ...options, year: 'numeric' })}`;
     };
@@ -73,7 +74,7 @@ export function PrintableShoppingList({
 
     sortedDates.forEach((date) => {
         const dayMeals = mealPlan.meals[date];
-        const dateObj = new Date(date);
+        const dateObj = parseISO(date);
         const dayName = dateObj.toLocaleDateString('en-US', { weekday: 'short' });
 
         ['Breakfast', 'Lunch', 'Dinner'].forEach((mealType) => {

@@ -1,22 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
 
 export async function GET(
   _req: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const { id } = params;
     const planId = Number.parseInt(id, 10);
@@ -37,7 +31,7 @@ export async function GET(
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
       }
 
-      console.error('Error fetching meal plan:', planError);
+      logError('Error fetching meal plan', planError);
       return NextResponse.json({ error: 'Failed to fetch meal plan' }, { status: 500 });
     }
 
@@ -58,7 +52,7 @@ export async function GET(
       .eq('meal_plan_id', planId);
 
     if (mealsError) {
-      console.error('Error fetching planned meals:', mealsError);
+      logError('Error fetching planned meals', mealsError);
       return NextResponse.json({ error: 'Failed to fetch planned meals' }, { status: 500 });
     }
 
@@ -113,7 +107,7 @@ export async function GET(
       { status: 200 }
     );
   } catch (error) {
-    console.error('Error in GET /api/meal-plans/[id]:', error);
+    logError('Error in GET /api/meal-plans/[id]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -123,17 +117,10 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const { id } = params;
     const planId = Number.parseInt(id, 10);
@@ -151,7 +138,7 @@ export async function DELETE(
       .maybeSingle();
 
     if (error) {
-      console.error('Error deleting meal plan:', error);
+      logError('Error deleting meal plan', error);
       return NextResponse.json({ error: 'Failed to delete meal plan' }, { status: 500 });
     }
 
@@ -161,7 +148,7 @@ export async function DELETE(
 
     return new NextResponse(null, { status: 204 });
   } catch (error) {
-    console.error('Error in DELETE /api/meal-plans/[id]:', error);
+    logError('Error in DELETE /api/meal-plans/[id]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

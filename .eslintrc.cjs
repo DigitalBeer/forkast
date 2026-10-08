@@ -4,7 +4,6 @@ module.exports = {
     browser: true,
     es2021: true,
     node: true,
-    jest: true,
   },
   extends: [
     'eslint:recommended',
@@ -35,7 +34,6 @@ module.exports = {
   ignorePatterns: [
     'node_modules/',
     '.next/',
-    'test-next-app/',
     'playwright-report/',
     'test-results/',
     'e2e/logs/',

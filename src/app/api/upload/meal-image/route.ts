@@ -1,23 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_SIZE = 5 * 1024 * 1024;
 const BUCKET = 'meal-images';
 
+/**
+ * The file's real type from its first bytes. The browser-supplied
+ * `file.type` is just a client-provided label, so it isn't trusted on its own.
+ */
+function sniffImageType(bytes: Uint8Array): string | null {
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
+  ) {
+    return 'image/png';
+  }
+  const ascii = (start: number, end: number) =>
+    String.fromCharCode(...Array.from(bytes.subarray(start, end)));
+  if (ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+
 export async function DELETE(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const userId = session.user.id;
+    const userId = user.id;
 
     const body = await req.json().catch(() => null);
     const path = body?.path as string | undefined;
@@ -37,7 +49,7 @@ export async function DELETE(req: NextRequest) {
 
     const { error } = await supabase.storage.from(BUCKET).remove([path]);
     if (error) {
-      console.error('Storage remove error:', error);
+      logError('Storage remove error', error);
       return NextResponse.json(
         { error: error.message || 'Failed to delete image' },
         { status: 500 },
@@ -46,7 +58,7 @@ export async function DELETE(req: NextRequest) {
 
     return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Error in DELETE /api/upload/meal-image:', error);
+    logError('Error in DELETE /api/upload/meal-image', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 },
@@ -56,17 +68,11 @@ export async function DELETE(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const userId = session.user.id;
+    const userId = user.id;
 
     const formData = await req.formData();
     const file = formData.get('file');
@@ -98,6 +104,12 @@ export async function POST(req: NextRequest) {
     const filename = `${userId}/${crypto.randomUUID()}.${ext}`;
 
     const buffer = new Uint8Array(await file.arrayBuffer());
+    if (sniffImageType(buffer) !== file.type) {
+      return NextResponse.json(
+        { error: 'File contents do not match an allowed image type.' },
+        { status: 400 },
+      );
+    }
 
     const { error: uploadError } = await supabase.storage
       .from(BUCKET)
@@ -107,7 +119,7 @@ export async function POST(req: NextRequest) {
       });
 
     if (uploadError) {
-      console.error('Storage upload error:', uploadError);
+      logError('Storage upload error', uploadError);
       return NextResponse.json(
         { error: uploadError.message || 'Failed to upload image' },
         { status: 500 },
@@ -120,7 +132,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ url: publicUrl }, { status: 200 });
   } catch (error) {
-    console.error('Error in POST /api/upload/meal-image:', error);
+    logError('Error in POST /api/upload/meal-image', error);
     return NextResponse.json(
       { error: 'Internal server error' },
       { status: 500 },

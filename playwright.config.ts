@@ -1,28 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
-import * as fs from 'fs';
-import * as path from 'path';
+import { config as loadEnv } from 'dotenv';
 
-// Robustly read environment variables from .env file
-const envFile = path.resolve(__dirname, '.env');
-const env: { [key: string]: string } = {};
-if (fs.existsSync(envFile)) {
-  console.log('INFO: .env file found, loading environment variables.');
-  const envConfig = fs.readFileSync(envFile, 'utf-8');
-  envConfig.split(/\r?\n/).forEach(line => {
-    const trimmedLine = line.trim();
-    if (trimmedLine && !trimmedLine.startsWith('#')) {
-      const [key, ...valueParts] = trimmedLine.split('=');
-      const value = valueParts.join('=').trim();
-      if (key && value) {
-        const aKey = key.trim();
-        process.env[aKey] = value; // Set for global setup
-        env[aKey] = value; // Collect for webServer command
-      }
-    }
-  });
-} else {
-  console.warn('WARN: .env file not found. Tests may fail if environment variables are required.');
-}
+// E2E settings (TEST_USER_EMAIL / TEST_USER_PASSWORD and the Supabase URL +
+// anon key) come from .env. The dev server started below inherits them.
+//
+// WARNING: these tests sign in as a real user and create/delete data
+// (meal plans, meal history). Point .env at a separate test Supabase
+// project, not the one your family uses.
+loadEnv({ path: '.env' });
 
 export default defineConfig({
   globalSetup: require.resolve('./e2e/global.setup'),
@@ -42,7 +27,6 @@ export default defineConfig({
   },
   webServer: {
     command: 'npm run dev -- -p 3001',
-    env,
     port: 3001,
     timeout: 120 * 1000,
     reuseExistingServer: true,

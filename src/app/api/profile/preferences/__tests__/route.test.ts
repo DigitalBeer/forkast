@@ -148,22 +148,35 @@ describe('PUT /api/profile/preferences', () => {
     );
   });
 
-  it('applies defaults for missing fields', async () => {
+  it('only writes the fields that were sent (does not reset the others)', async () => {
     mockSession(SESSION_USER);
     const chain = mockFromChain(null, null);
 
-    const req = makeRequest({});
-    const res = await PUT(req as never);
+    const res = await PUT(makeRequest({ dietaryPreferences: ['vegan'] }) as never);
 
     expect(res.status).toBe(200);
-    expect(chain.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        dietary_preferences: [],
-        disliked_ingredients: [],
-        meal_type_preferences: {},
-        onboarding_completed: false,
-      })
-    );
+    expect(chain.upsert).toHaveBeenCalledWith({
+      id: SESSION_USER.id,
+      dietary_preferences: ['vegan'],
+    });
+  });
+
+  it('does nothing for an empty body', async () => {
+    mockSession(SESSION_USER);
+    const chain = mockFromChain(null, null);
+
+    const res = await PUT(makeRequest({}) as never);
+
+    expect(res.status).toBe(200);
+    expect(chain.upsert).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 for wrongly typed fields', async () => {
+    mockSession(SESSION_USER);
+    mockFromChain(null, null);
+
+    const res = await PUT(makeRequest({ onboardingCompleted: 'yes' }) as never);
+    expect(res.status).toBe(400);
   });
 
   it('returns 500 when upsert fails', async () => {

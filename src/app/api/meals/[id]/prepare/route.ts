@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { isValidMealId } from '@/lib/utils';
 import { logError } from '@/lib/logger';
 
 export async function PUT(
@@ -8,13 +9,24 @@ export async function PUT(
 ) {
   try {
     const { id } = params;
-    const { date } = await request.json();
+    const body = (await request.json().catch(() => ({}))) as { date?: unknown };
 
-    if (!id || !/^\d+$/.test(id)) {
+    // Meal ids are uuids in the live database.
+    if (!isValidMealId(id)) {
       return NextResponse.json(
         { error: 'Meal ID is required' },
         { status: 400 },
       );
+    }
+
+    let preparedAt = new Date().toISOString();
+    if (body.date !== undefined) {
+      const parsed =
+        typeof body.date === 'string' ? new Date(body.date) : new Date(NaN);
+      if (Number.isNaN(parsed.getTime())) {
+        return NextResponse.json({ error: 'Invalid date' }, { status: 400 });
+      }
+      preparedAt = parsed.toISOString();
     }
 
     const supabase = await createSupabaseServerClient();
@@ -29,13 +41,11 @@ export async function PUT(
 
     const { data, error } = await supabase
       .from('meals')
-      .update({
-        last_prepared: date || new Date().toISOString(),
-      })
+      .update({ last_prepared: preparedAt })
       .eq('id', id)
       .eq('user_id', user.id)
       .select()
-      .single();
+      .maybeSingle();
 
     if (error) {
       logError('PUT /api/meals/[id]/prepare', error);
@@ -43,6 +53,10 @@ export async function PUT(
         { error: 'Failed to update meal' },
         { status: 500 },
       );
+    }
+
+    if (!data) {
+      return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
     }
 
     return NextResponse.json({ success: true, data });
