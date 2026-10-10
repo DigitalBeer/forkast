@@ -83,7 +83,7 @@ export function DropConfirmationDialog({
           <div className="flex items-center gap-3 p-3 bg-blue-50 rounded-lg border border-blue-200">
             <div className="w-2 h-full bg-blue-500 rounded" />
             <div>
-              <p className="text-xs text-blue-600 font-medium">Moving</p>
+              <p className="text-xs text-primary font-medium">Moving</p>
               <p className="font-semibold text-gray-900">{sourceMeal.name}</p>
             </div>
           </div>
@@ -109,7 +109,7 @@ export function DropConfirmationDialog({
         <div className="flex flex-col sm:flex-row gap-3">
           <Button
             onClick={onSwap}
-            className="flex-1 bg-blue-600 hover:bg-blue-700"
+            className="flex-1 bg-primary hover:bg-primary/90"
             data-testid="swap-button"
             aria-label="Swap meals"
           >

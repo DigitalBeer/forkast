@@ -318,7 +318,7 @@ test.describe('Meal Plan Sharing', () => {
       await expect(page.locator('text=Share Meal Plan')).toBeVisible();
       
       // Close modal
-      await page.click('[data-testid="close-share-modal"]'); // X button
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click(); // X button
       
       // Verify modal is closed
       await expect(page.locator('text=Share Meal Plan')).not.toBeVisible();

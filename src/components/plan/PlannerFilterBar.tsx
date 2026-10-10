@@ -1,6 +1,6 @@
 'use client';
 
-import { DIETARY_TYPES, type DietaryType } from '@/types/meal';
+import { DIETARY_OPTIONS, type DietaryType } from '@/lib/data/dietary-options';
 import { ALL_MEAL_TYPES } from '@/hooks/planner/usePlannerUrlState';
 
 const MEAL_TYPE_OPTIONS = [ALL_MEAL_TYPES, 'Breakfast', 'Lunch', 'Dinner'];
@@ -12,6 +12,8 @@ interface PlannerFilterBarProps {
   onMealTypesChange: (types: string[]) => void;
   dietaryTypes: DietaryType[];
   onDietaryTypesChange: (types: DietaryType[]) => void;
+  /** The dietary filter is the profile's default, not a user choice. */
+  dietaryFromProfile?: boolean;
   mealCount: number;
   onMealCountChange: (count: number) => void;
   filtersActive: boolean;
@@ -26,6 +28,7 @@ export function PlannerFilterBar({
   onMealTypesChange,
   dietaryTypes,
   onDietaryTypesChange,
+  dietaryFromProfile = false,
   mealCount,
   onMealCountChange,
   filtersActive,
@@ -88,6 +91,7 @@ export function PlannerFilterBar({
                 <button
                   key={type}
                   onClick={() => toggleMealType(type)}
+                  aria-pressed={isSelected}
                   className={`px-3 py-1 text-sm rounded-full transition-colors font-serif wobble ${
                     isSelected ? 'text-forkast-paper' : 'text-forkast-ink hover:bg-muted'
                   }`}
@@ -110,12 +114,13 @@ export function PlannerFilterBar({
             Dietary Preferences
           </label>
           <div className="flex flex-wrap gap-2">
-            {DIETARY_TYPES.map(diet => {
+            {DIETARY_OPTIONS.map(({ id: diet, label }) => {
               const isSelected = dietaryTypes.includes(diet);
               return (
                 <button
                   key={diet}
                   onClick={() => toggleDietary(diet)}
+                  aria-pressed={isSelected}
                   className={`px-3 py-1 text-sm rounded-full transition-colors font-serif wobble ${
                     isSelected ? 'text-forkast-paper' : 'text-forkast-forest hover:bg-muted'
                   }`}
@@ -125,11 +130,16 @@ export function PlannerFilterBar({
                       : { border: '1.3px solid var(--forkast-forest)' }
                   }
                 >
-                  {diet}
+                  {label}
                 </button>
               );
             })}
           </div>
+          {dietaryFromProfile && (
+            <p className="mt-2 text-xs text-forkast-forest">
+              From your profile - tap a diet to change it.
+            </p>
+          )}
         </div>
 
         {/* Meal Count Selector */}

@@ -36,11 +36,11 @@ export default function PasswordResetForm() {
         />
       </div>
       {error && <p className="text-red-600 text-sm">{error}</p>}
-      {message && <p className="text-green-600 text-sm">{message}</p>}
+      {message && <p className="text-primary text-sm">{message}</p>}
       <button
         type="submit"
         disabled={loading}
-        className="w-full rounded bg-blue-600 px-4 py-2 font-semibold text-white disabled:opacity-50"
+        className="w-full rounded bg-primary px-4 py-2 font-semibold text-white disabled:opacity-50"
       >
         {loading ? "Sending..." : "Send Reset Email"}
       </button>

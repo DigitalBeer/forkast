@@ -146,7 +146,7 @@ test.describe('Drag-and-drop polish', () => {
 
     await expect(targetSlot).toContainText(SOURCE_MEAL);
     await expect(targetSlot).not.toContainText(TARGET_MEAL);
-    await expect(sourceSlot).toContainText('Drop meal here');
+    await expect(sourceSlot).toContainText('Drop or pick a meal');
     await expect(sourceSlot).not.toContainText(SOURCE_MEAL);
   });
 

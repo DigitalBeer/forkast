@@ -47,14 +47,28 @@ Deno.serve(async req => {
     const userId = userData.user.id;
 
     const body = (await req.json().catch(() => ({}))) as { filters?: SuggestionFilters };
+
+    // Disliked ingredients and favourite styles come from the user's own
+    // profile (collected during onboarding), not from the request.
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('disliked_ingredients, meal_type_preferences')
+      .eq('id', userId)
+      .maybeSingle();
+    const styles = Object.values(
+      (profile?.meal_type_preferences ?? {}) as Record<string, unknown>,
+    ).flatMap(value => (Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []));
+
     const filters: SuggestionFilters = {
       mealTypes: Array.isArray(body.filters?.mealTypes) ? body.filters.mealTypes : [],
       dietaryTypes: Array.isArray(body.filters?.dietaryTypes) ? body.filters.dietaryTypes : [],
+      excludeIngredients: Array.isArray(profile?.disliked_ingredients) ? profile.disliked_ingredients : [],
+      preferredStyles: styles,
     };
 
     const { data: mealRows, error: mealsError } = await supabase
       .from('meals')
-      .select('id, name, image_url, tags, meal_type, last_prepared')
+      .select('id, name, image_url, tags, meal_type, last_prepared, ingredients')
       .eq('user_id', userId);
 
     if (mealsError) {
@@ -69,6 +83,11 @@ Deno.serve(async req => {
       tags: m.tags || [],
       meal_type: m.meal_type,
       last_prepared: m.last_prepared,
+      ingredient_names: Array.isArray(m.ingredients)
+        ? m.ingredients
+            .map((i: { name?: unknown }) => (typeof i?.name === 'string' ? i.name : ''))
+            .filter(Boolean)
+        : [],
     }));
 
     if (meals.length === 0) return json([]);

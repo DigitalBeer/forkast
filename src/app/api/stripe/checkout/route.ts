@@ -37,8 +37,7 @@ export async function POST(req: NextRequest) {
       // migration 20261008000001_lock_down_profiles.sql).
       const { error: saveError } = await getSupabaseAdmin()
         .from('profiles')
-        .update({ stripe_customer_id: customerId })
-        .eq('id', user.id);
+        .upsert({ id: user.id, stripe_customer_id: customerId });
       if (saveError) throw saveError;
     }
 

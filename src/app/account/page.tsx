@@ -3,13 +3,14 @@
 import { useEffect, useState } from 'react';
 import { createClient } from '@/lib/supabase/client';
 import { useRouter } from 'next/navigation';
-import { Crown, CreditCard, Calendar, AlertCircle } from 'lucide-react';
+import { Crown, CreditCard, Calendar, AlertCircle, Check } from 'lucide-react';
 import Link from 'next/link';
 import { PaperPage } from '@/components/layout/PaperPage';
 import { toast } from 'sonner';
 import {
   FREE_TIER_MEAL_LIMIT,
   FREE_TIER_WARNING_THRESHOLD,
+  PREMIUM_FEATURES,
   PREMIUM_PRICE_LABEL,
 } from '@/lib/subscription';
 
@@ -113,7 +114,7 @@ export default function AccountPage() {
             {!isPremium && (
               <Link
                 href="/pricing"
-                className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium"
+                className="px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium"
               >
                 Upgrade
               </Link>
@@ -143,7 +144,7 @@ export default function AccountPage() {
             {!isPremium && (
               <div className="w-full bg-gray-200 rounded-full h-2">
                 <div 
-                  className="bg-green-600 h-2 rounded-full transition-all"
+                  className="bg-primary h-2 rounded-full transition-all"
                   style={{ width: `${Math.min((mealCount / FREE_TIER_MEAL_LIMIT) * 100, 100)}%` }}
                 />
               </div>
@@ -157,7 +158,7 @@ export default function AccountPage() {
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
                 <div className="p-3 rounded-lg bg-blue-100">
-                  <CreditCard className="w-6 h-6 text-blue-600" />
+                  <CreditCard className="w-6 h-6 text-primary" />
                 </div>
                 <div>
                   <h2 className="text-lg font-semibold text-gray-900">Billing & Payments</h2>
@@ -204,18 +205,18 @@ export default function AccountPage() {
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
           <div className="flex items-start justify-between">
             <div className="flex items-center gap-3">
-              <div className="p-3 rounded-lg bg-green-100">
-                <svg className="w-6 h-6 text-green-600" viewBox="0 0 24 24" fill="none">
+              <div className="p-3 rounded-lg bg-primary/10">
+                <svg className="w-6 h-6 text-primary" viewBox="0 0 24 24" fill="none">
                   <path d="M12 6v6m0 0v6m0-6h6m-6 0H6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                 </svg>
               </div>
               <div>
-                <h2 className="text-lg font-semibold text-gray-900">Taste Preferences</h2>
-                <p className="text-sm text-gray-600">Dietary needs, disliked ingredients and meal styles</p>
+                <h2 className="text-lg font-semibold text-gray-900">Profile &amp; preferences</h2>
+                <p className="text-sm text-gray-600">Name, email, password, diets and meal styles</p>
               </div>
             </div>
             <Link
-              href="/onboarding"
+              href="/profile"
               className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors font-medium text-gray-700 text-sm"
             >
               Edit
@@ -228,80 +229,17 @@ export default function AccountPage() {
           <h2 className="text-lg font-semibold text-gray-900 mb-4">
             {isPremium ? 'Your Premium Features' : 'Upgrade to Premium'}
           </h2>
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center ${
-                isPremium ? 'bg-green-100' : 'bg-gray-100'
-              }`}>
-                {isPremium ? (
-                  <svg className="w-3 h-3 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                )}
-              </div>
-              <span className={isPremium ? 'text-gray-900' : 'text-gray-500'}>
-                Unlimited meals
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center ${
-                isPremium ? 'bg-green-100' : 'bg-gray-100'
-              }`}>
-                {isPremium ? (
-                  <svg className="w-3 h-3 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                )}
-              </div>
-              <span className={isPremium ? 'text-gray-900' : 'text-gray-500'}>
-                Multiple meal plans
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center ${
-                isPremium ? 'bg-green-100' : 'bg-gray-100'
-              }`}>
-                {isPremium ? (
-                  <svg className="w-3 h-3 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                )}
-              </div>
-              <span className={isPremium ? 'text-gray-900' : 'text-gray-500'}>
-                Advanced analytics
-              </span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className={`w-5 h-5 rounded-full flex items-center justify-center ${
-                isPremium ? 'bg-green-100' : 'bg-gray-100'
-              }`}>
-                {isPremium ? (
-                  <svg className="w-3 h-3 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                  </svg>
-                ) : (
-                  <svg className="w-3 h-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  </svg>
-                )}
-              </div>
-              <span className={isPremium ? 'text-gray-900' : 'text-gray-500'}>
-                Priority support
-              </span>
-            </div>
-          </div>
+          <ul className="space-y-3">
+            {PREMIUM_FEATURES.map(feature => (
+              <li key={feature} className="flex items-center gap-3">
+                <Check
+                  className={`w-4 h-4 ${isPremium ? 'text-primary' : 'text-gray-300'}`}
+                  aria-hidden="true"
+                />
+                <span className={isPremium ? 'text-gray-900' : 'text-gray-500'}>{feature}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       </div>
     </PaperPage>

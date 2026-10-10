@@ -18,7 +18,7 @@ export function MealSuggestionPanel({ suggestions }: MealSuggestionPanelProps) {
       </div>
 
       {/* Suggestions List */}
-      <div className="h-[800px] overflow-y-auto pr-2">
+      <div className="max-h-[800px] overflow-y-auto pr-2">
         {uniqueSuggestions.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
             No suggestions match these filters yet. Add more meals or loosen the filters.
@@ -26,7 +26,7 @@ export function MealSuggestionPanel({ suggestions }: MealSuggestionPanelProps) {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {uniqueSuggestions.map(meal => (
-              <PlannerMealCard key={meal.id} meal={meal} />
+              <PlannerMealCard key={meal.id} meal={meal} selectable />
             ))}
           </div>
         )}

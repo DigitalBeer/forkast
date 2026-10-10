@@ -37,7 +37,7 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
             </p>
             <Link
               href="/pricing"
-              className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm font-medium"
+              className="inline-flex items-center px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
             >
               <Crown className="w-4 h-4 mr-2" />
               Upgrade to Premium
@@ -67,7 +67,7 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
           <div className="space-y-3 mb-6">
             <div className="flex items-center gap-3">
               <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
               </div>
@@ -75,7 +75,7 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
             </div>
             <div className="flex items-center gap-3">
               <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
               </div>
@@ -83,7 +83,7 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
             </div>
             <div className="flex items-center gap-3">
               <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <svg className="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
               </div>
@@ -93,7 +93,7 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
 
           <Link
             href="/pricing"
-            className="block w-full text-center py-3 px-6 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-semibold"
+            className="block w-full text-center py-3 px-6 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-semibold"
           >
             View Pricing
           </Link>
@@ -114,7 +114,7 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
         </p>
         <Link
           href="/pricing"
-          className="inline-flex items-center px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium"
+          className="inline-flex items-center px-6 py-3 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium"
         >
           <Crown className="w-5 h-5 mr-2" />
           Upgrade Now

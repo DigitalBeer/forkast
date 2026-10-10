@@ -52,6 +52,12 @@ export function MealsList() {
   const [mealTypeFilter, setMealTypeFilter] = useState<string>("");
   const [mealToDelete, setMealToDelete] = useState<Meal | null>(null);
 
+  // Pick from tags that are actually used, rather than typing an exact tag.
+  const allTags = useMemo(
+    () => [...new Set(meals.flatMap(m => m.tags))].sort((a, b) => a.localeCompare(b)),
+    [meals],
+  );
+
   const filteredMeals = useMemo(() => {
     let list = [...meals];
 
@@ -163,12 +169,17 @@ export function MealsList() {
           <option value="Dinner">Dinner</option>
           <option value="Snack">Snack</option>
         </select>
-        <Input
-          placeholder="Filter by tag..."
+        <select
           value={tagFilter}
           onChange={(e) => setTagFilter(e.target.value)}
-          className="max-w-sm"
-        />
+          className="border p-2 rounded-md"
+          aria-label="Filter by tag"
+        >
+          <option value="">All tags</option>
+          {allTags.map(tag => (
+            <option key={tag} value={tag}>{tag}</option>
+          ))}
+        </select>
         <select
           value={sort}
           onChange={(e) => setSort(e.target.value)}

@@ -26,15 +26,15 @@ export default function DietaryPreferencesStep({ selected, onChange }: DietaryPr
               key={opt.id}
               type="button"
               onClick={() => toggle(opt.id)}
-              className={`relative flex flex-col items-center text-center p-4 rounded-xl border-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 ${
+              className={`relative flex flex-col items-center text-center p-4 rounded-xl border-2 transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                 isSelected
-                  ? 'border-green-500 bg-green-50'
+                  ? 'border-primary bg-primary/5'
                   : 'border-gray-200 bg-white hover:border-gray-300'
               }`}
             >
               {isSelected && (
-                <span className="absolute top-2 right-2 w-5 h-5 bg-green-500 rounded-full flex items-center justify-center">
-                  <svg className="w-3 h-3 text-white" viewBox="0 0 12 12" fill="none">
+                <span className="absolute top-2 right-2 w-5 h-5 bg-primary rounded-full flex items-center justify-center">
+                  <svg className="w-3 h-3 text-primary-foreground" viewBox="0 0 12 12" fill="none">
                     <path d="M2 6l3 3 5-5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                   </svg>
                 </span>

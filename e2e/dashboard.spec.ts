@@ -114,7 +114,7 @@ test.describe('Dashboard', () => {
       await expect(page.getByText('Share Meal Plan')).toBeVisible({ timeout: 5000 });
       
       // Close modal
-      await page.click('[data-testid="close-share-modal"]');
+      await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
       await expect(page.getByText('Share Meal Plan')).not.toBeVisible();
     }
   });

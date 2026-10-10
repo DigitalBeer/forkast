@@ -39,9 +39,29 @@ export async function PUT(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const { data: current, error: readError } = await supabase
+      .from('meals')
+      .select('usage_count')
+      .eq('id', id)
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (readError) {
+      logError('PUT /api/meals/[id]/prepare (read)', readError);
+      return NextResponse.json({ error: 'Failed to update meal' }, { status: 500 });
+    }
+    if (!current) {
+      return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
+    }
+
+    // Records that the meal was cooked: drives "Last made", the "Last
+    // Prepared"/"Most Used" sorts and suggestion rotation.
     const { data, error } = await supabase
       .from('meals')
-      .update({ last_prepared: preparedAt })
+      .update({
+        last_prepared: preparedAt,
+        usage_count: (current.usage_count ?? 0) + 1,
+      })
       .eq('id', id)
       .eq('user_id', user.id)
       .select()

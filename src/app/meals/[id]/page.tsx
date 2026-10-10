@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth';
-import { getMeal } from '@/lib/data/meals';
+import { getMeal, markMealCooked } from '@/lib/data/meals';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Edit, Trash2, Loader2 } from 'lucide-react';
+import { ArrowLeft, Edit, Trash2, Loader2, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { MealImage } from '@/components/meals/MealImage';
 import { formatDistanceToNow } from 'date-fns';
@@ -26,6 +26,24 @@ export default function MealDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [removeImageLoading, setRemoveImageLoading] = useState(false);
+  const [markingCooked, setMarkingCooked] = useState(false);
+
+  const handleCooked = async () => {
+    if (!meal) return;
+    setMarkingCooked(true);
+    const result = await markMealCooked(meal.id, { source: 'meal-page' });
+    setMarkingCooked(false);
+    if (result.success) {
+      setMeal({
+        ...meal,
+        last_prepared: new Date().toISOString(),
+        usage_count: (meal.usage_count ?? 0) + 1,
+      });
+      toast.success(`Marked "${meal.name}" as cooked today`);
+    } else {
+      toast.error(result.error ?? 'Failed to mark meal as cooked');
+    }
+  };
 
   // Fetch meal data
   useEffect(() => {
@@ -114,12 +132,20 @@ export default function MealDetailPage() {
             <ArrowLeft className="w-4 h-4 mr-2" />
             Back
           </Button>
-          <Link href={`/meals/${meal.id}/edit`}>
-            <Button>
-              <Edit className="w-4 h-4 mr-2" />
-              Edit Meal
-            </Button>
-          </Link>
+          <div className="flex flex-wrap gap-2 justify-end">
+            {user && (
+              <Button variant="outline" onClick={handleCooked} disabled={markingCooked}>
+                <CheckCircle2 className="w-4 h-4 mr-2" />
+                {markingCooked ? 'Saving...' : 'Cooked today'}
+              </Button>
+            )}
+            <Link href={`/meals/${meal.id}/edit`}>
+              <Button>
+                <Edit className="w-4 h-4 mr-2" />
+                Edit Meal
+              </Button>
+            </Link>
+          </div>
         </div>
 
         {/* Content */}
@@ -183,7 +209,7 @@ export default function MealDetailPage() {
                     href={meal.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-blue-600 hover:text-blue-800 text-sm"
+                    className="text-primary hover:text-primary/80 text-sm"
                   >
                     View Recipe Source
                   </a>

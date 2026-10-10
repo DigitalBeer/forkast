@@ -9,11 +9,17 @@ export interface SuggestionMeal {
   tags: string[];
   meal_type: string | null;
   last_prepared: string | null;
+  /** Ingredient names, used to leave out disliked ingredients. */
+  ingredient_names?: string[];
 }
 
 export interface SuggestionFilters {
   mealTypes?: string[]; // e.g. ["breakfast", "dinner"]
   dietaryTypes?: string[]; // e.g. ["vegetarian"]
+  /** Leave out meals with any of these ingredients (from the user's profile). */
+  excludeIngredients?: string[];
+  /** Favourite meal styles from onboarding, e.g. ["italian", "soup"]. */
+  preferredStyles?: string[];
 }
 
 export interface HistoryRow {
@@ -40,6 +46,29 @@ const ACTION_WEIGHTS: Record<string, number> = {
   skipped: -1,
 };
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Whole-word, case-insensitive, allowing a plural ("mushroom" ~ "mushrooms"). */
+function mentions(text: string, word: string): boolean {
+  const w = word.trim().toLowerCase().replace(/[-_]+/g, ' ');
+  if (!w) return false;
+  return new RegExp(`\\b${escapeRegExp(w)}(?:e?s)?\\b`, 'i').test(text);
+}
+
+/** True if any of the meal's ingredients is one the user dislikes. */
+export function containsDisliked(meal: SuggestionMeal, disliked: string[]): boolean {
+  const ingredients = meal.ingredient_names ?? [];
+  return disliked.some(d => ingredients.some(name => mentions(name, d)));
+}
+
+/** How many of the user's favourite styles the meal's name or tags mention. */
+export function styleScore(meal: SuggestionMeal, styles: string[]): number {
+  const haystack = `${meal.name} ${meal.tags.join(' ')}`;
+  return styles.filter(style => mentions(haystack, style)).length;
+}
+
 /** Keep meals matching the requested meal types and any dietary tag (case-insensitive). */
 export function filterMeals(
   meals: SuggestionMeal[],
@@ -48,8 +77,13 @@ export function filterMeals(
   const mealTypes = (filters.mealTypes ?? []).map(t => t.toLowerCase());
   const dietaryTypes = (filters.dietaryTypes ?? []).map(t => t.toLowerCase());
 
+  const disliked = filters.excludeIngredients ?? [];
+
   return meals.filter(meal => {
     if (mealTypes.length > 0 && !mealTypes.includes((meal.meal_type ?? '').toLowerCase())) {
+      return false;
+    }
+    if (disliked.length > 0 && containsDisliked(meal, disliked)) {
       return false;
     }
     if (dietaryTypes.length === 0) return true;
@@ -68,19 +102,22 @@ export function preferenceScores(history: HistoryRow[]): Record<string, number> 
 
 /**
  * Least-recently-prepared first (never-prepared meals first of all), then
- * higher preference score first.
+ * higher preference score (history + favourite styles) first.
  */
 export function rankMeals(
   meals: SuggestionMeal[],
   scores: Record<string, number>,
+  preferredStyles: string[] = [],
 ): SuggestionMeal[] {
   const lastPrepared = (meal: SuggestionMeal) =>
     meal.last_prepared ? new Date(meal.last_prepared).getTime() : 0;
+  const preference = (meal: SuggestionMeal) =>
+    (scores[meal.id] ?? 0) + styleScore(meal, preferredStyles);
 
   return [...meals].sort((a, b) => {
     const byRecency = lastPrepared(a) - lastPrepared(b);
     if (byRecency !== 0) return byRecency;
-    return (scores[b.id] ?? 0) - (scores[a.id] ?? 0);
+    return preference(b) - preference(a);
   });
 }
 
@@ -95,7 +132,11 @@ export function buildSuggestions(
       ? `Matches your ${dietaryTypes.join(', ')} preferences`
       : 'Recommended based on variety';
 
-  return rankMeals(filterMeals(meals, filters), preferenceScores(history)).map(meal => ({
+  return rankMeals(
+    filterMeals(meals, filters),
+    preferenceScores(history),
+    filters.preferredStyles ?? [],
+  ).map(meal => ({
     mealType: meal.meal_type || 'unknown',
     meal: {
       id: meal.id,

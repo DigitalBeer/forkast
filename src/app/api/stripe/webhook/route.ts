@@ -33,10 +33,11 @@ async function updateProfile(
   profileId: string,
   updates: Record<string, unknown>,
 ) {
+  // Upsert, not update: an update on a missing profile row matches nothing
+  // and "succeeds", which silently left paying users on the free plan.
   const { error } = await supabaseAdmin
     .from('profiles')
-    .update(updates)
-    .eq('id', profileId);
+    .upsert({ id: profileId, ...updates });
   if (error) throw error;
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { format, startOfWeek } from "date-fns";
+import { addDays, format, startOfWeek } from "date-fns";
 import { useAuthStore } from "@/store/auth";
 import { type Meal } from "@/types/meal";
 import { getAllMeals } from "@/lib/data/meals";
@@ -37,7 +37,10 @@ export function useMeals() {
 
   function addMealToPlan(meal: Meal) {
     // Local-time Monday of the current week (not UTC, which can be a day off).
-    const weekStart = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd');
+    // On a Sunday the week is all but over, so plan into next week instead.
+    const now = new Date();
+    const monday = startOfWeek(now, { weekStartsOn: 1 });
+    const weekStart = format(now.getDay() === 0 ? addDays(monday, 7) : monday, 'yyyy-MM-dd');
     sessionStorage.setItem('addMealToPlan', JSON.stringify(meal));
     window.location.href = `/planner?start=${weekStart}&addMeal=1`;
   }

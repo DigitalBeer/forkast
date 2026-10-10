@@ -152,11 +152,11 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
                         <div className="flex items-center justify-between">
                             <div className="flex items-center gap-6">
                                 <span className="text-sm">
-                                    <span className="font-semibold text-blue-600">{needToBuyCount}</span>
+                                    <span className="font-semibold text-primary">{needToBuyCount}</span>
                                     <span className="text-gray-600 ml-1">to buy</span>
                                 </span>
                                 <span className="text-sm">
-                                    <span className="font-semibold text-green-600">{alreadyHaveCount}</span>
+                                    <span className="font-semibold text-primary">{alreadyHaveCount}</span>
                                     <span className="text-gray-600 ml-1">have it</span>
                                 </span>
                             </div>

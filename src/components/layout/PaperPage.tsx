@@ -2,18 +2,21 @@ import React from 'react';
 
 interface PaperPageProps {
   children: React.ReactNode;
-  foldSize?: number;
   className?: string;
 }
 
 const HOLE_PUNCHES = [180, 700, 1220];
 
-export function PaperPage({ children, foldSize = 88, className }: PaperPageProps) {
-  const FOLD = foldSize;
-
+/**
+ * The notebook-on-a-desk page shell. On phones it collapses to a plain
+ * full-width sheet: the desk border, ruled margin, hole punches and dog-ear
+ * only appear from the `sm` breakpoint up, because together they took about
+ * half of a 375px screen.
+ */
+export function PaperPage({ children, className }: PaperPageProps) {
   return (
     <div
-      className={className}
+      className={`relative p-0 sm:p-10 ${className ?? ''}`}
       style={{
         minHeight: 'calc(100vh - 56px)',
         background: `
@@ -26,13 +29,12 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
             #c89764 80px, #c89764 84px),
           #d4a574
         `,
-        padding: '40px',
-        position: 'relative',
         fontFamily: 'var(--font-lora), serif',
       }}
     >
       {/* Desk props: coffee ring */}
       <div
+        className="hidden sm:block"
         style={{
           position: 'absolute',
           top: 12,
@@ -48,6 +50,7 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
         }}
       />
       <div
+        className="hidden sm:block"
         style={{
           position: 'absolute',
           top: 22,
@@ -63,6 +66,7 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
 
       {/* Page shadow */}
       <div
+        className="hidden sm:block"
         style={{
           position: 'absolute',
           left: 40,
@@ -76,19 +80,11 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
         }}
       />
 
-      {/* The paper page */}
+      {/* The paper page (dog-ear cut-out from sm up) */}
       <div
+        className="relative min-h-[calc(100vh-56px)] sm:min-h-[600px] sm:[clip-path:polygon(0_0,calc(100%-88px)_0,100%_88px,100%_100%,0_100%)]"
         style={{
-          position: 'relative',
           background: 'var(--forkast-paper, #fdf6ec)',
-          clipPath: `polygon(
-            0 0,
-            calc(100% - ${FOLD}px) 0,
-            100% ${FOLD}px,
-            100% 100%,
-            0 100%
-          )`,
-          minHeight: '600px',
           boxShadow: '0 1px 0 rgba(0,0,0,0.05)',
           zIndex: 1,
         }}
@@ -125,6 +121,7 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
 
         {/* Red ruled margin */}
         <div
+          className="hidden sm:block"
           style={{
             position: 'absolute',
             left: 110,
@@ -137,6 +134,7 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
           }}
         />
         <div
+          className="hidden sm:block"
           style={{
             position: 'absolute',
             left: 116,
@@ -152,6 +150,7 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
         {HOLE_PUNCHES.map((y) => (
           <div
             key={y}
+            className="hidden sm:block"
             style={{
               position: 'absolute',
               left: 38,
@@ -166,25 +165,20 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
         ))}
 
         {/* Content */}
-        <div
-          style={{
-            padding: '44px 70px 60px 150px',
-            position: 'relative',
-            zIndex: 2,
-          }}
-        >
+        <div className="relative z-[2] px-4 pt-6 pb-24 sm:pt-11 sm:pr-[70px] sm:pb-[60px] sm:pl-[150px]">
           {children}
         </div>
       </div>
 
       {/* Dog-ear (top-right fold) */}
       <div
+        className="hidden sm:block"
         style={{
           position: 'absolute',
           right: 40,
           top: 40,
-          width: FOLD,
-          height: FOLD,
+          width: 88,
+          height: 88,
           clipPath: 'polygon(0 0, 100% 100%, 100% 0)',
           background: `linear-gradient(135deg, var(--forkast-paper-deep, #f4e9cf) 0%, var(--forkast-paper-shadow, #d8c89a) 100%)`,
           boxShadow: 'inset 4px -4px 8px rgba(0,0,0,0.18)',
@@ -192,12 +186,13 @@ export function PaperPage({ children, foldSize = 88, className }: PaperPageProps
         }}
       />
       <div
+        className="hidden sm:block"
         style={{
           position: 'absolute',
-          right: 40 + FOLD - 2,
+          right: 40 + 88 - 2,
           top: 40,
           width: 30,
-          height: FOLD,
+          height: 88,
           background: 'linear-gradient(225deg, rgba(0,0,0,0.18), transparent 60%)',
           clipPath: 'polygon(0 0, 100% 100%, 0 100%)',
           pointerEvents: 'none',

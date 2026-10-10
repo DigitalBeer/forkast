@@ -71,7 +71,8 @@ const CATEGORY_MAP: Record<string, string> = {
   salt: "pantry", oil: "pantry", vinegar: "pantry", spices: "pantry",
   "tomato sauce": "pantry", "olive oil": "pantry", "vegetable oil": "pantry",
   spaghetti: "pantry", noodle: "pantry", penne: "pantry", linguine: "pantry",
-  orzo: "pantry", couscous: "pantry", quinoa: "pantry", bulgur: "pantry",
+  orzo: "pantry", couscous: "pantry", lasagne: "pantry", lasagna: "pantry",
+  macaroni: "pantry", "egg noodles": "pantry", quinoa: "pantry", bulgur: "pantry",
   oat: "pantry", oats: "pantry", cereal: "pantry", granola: "pantry",
   "baked beans": "pantry", "kidney beans": "pantry", chickpea: "pantry",
   lentil: "pantry", stock: "pantry", broth: "pantry", bouillon: "pantry",
@@ -109,9 +110,15 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** True if `word` appears in `text` as a whole word, allowing a plural "s"/"es". */
+/**
+ * True if `word` appears in `text` as a whole word, allowing a plural:
+ * "s"/"es", and "y" -> "ies" (berry -> berries).
+ */
 function containsWord(text: string, word: string): boolean {
-  return new RegExp(`\\b${escapeRegExp(word)}(?:e?s)?\\b`).test(text);
+  const plural = word.endsWith('y')
+    ? `(?:${escapeRegExp(word)}|${escapeRegExp(word.slice(0, -1))}ies)`
+    : `${escapeRegExp(word)}(?:e?s)?`;
+  return new RegExp(`\\b${plural}\\b`).test(text);
 }
 
 export function categorizeIngredient(name: string): string {

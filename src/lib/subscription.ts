@@ -35,3 +35,18 @@ export async function hasReachedMealLimit(
 }
 
 export const MEAL_LIMIT_MESSAGE = `Free plan is limited to ${FREE_TIER_MEAL_LIMIT} meals. Upgrade to premium to add more.`;
+
+// What each plan actually includes. Keep these true: they are shown on the
+// pricing and account pages.
+export const FREE_FEATURES = [
+  `Up to ${FREE_TIER_MEAL_LIMIT} meals`,
+  'Weekly planner and saved plans',
+  'Shopping lists with pantry staples',
+  'Share plans with family',
+  'Meal suggestions',
+];
+
+export const PREMIUM_FEATURES = [
+  'Unlimited meals',
+  'Import recipes from a web page',
+];

@@ -5,6 +5,7 @@ import { useRef } from 'react';
 import type { Meal, MealType } from '@/types/meal';
 import { PlannerMealCard } from './PlannerMealCard';
 import { MealTypeIcon } from '@/components/ui/MealTypeIcon';
+import { usePlannerSelection } from './PlannerSelection';
 
 interface MealSlotProps {
   date: string;
@@ -77,6 +78,7 @@ export function MealSlot({
   };
 
   const isActive = isOver && canDrop;
+  const { selectedMeal, placeSelected } = usePlannerSelection();
 
   // Determine background color based on state
   let backgroundClass = 'bg-muted/50 border-border';
@@ -89,6 +91,8 @@ export function MealSlot({
       // Dropping on empty slot - show green
       backgroundClass = 'bg-green-100 border-green-300';
     }
+  } else if (selectedMeal) {
+    backgroundClass = 'bg-primary/5 border-primary/60';
   } else if (isHovered && !meal) {
     backgroundClass = 'bg-blue-50 border-blue-300';
   }
@@ -97,7 +101,7 @@ export function MealSlot({
     <div
       ref={containerRef}
       className={
-        'min-h-[60px] max-h-[110px] border-2 border-dashed rounded-lg p-2 transition-all duration-200 overflow-hidden ' +
+        'min-h-[60px] max-h-[130px] border-2 border-dashed rounded-lg p-2 transition-all duration-200 overflow-hidden ' +
         backgroundClass
       }
       onMouseEnter={handleMouseEnter}
@@ -131,10 +135,29 @@ export function MealSlot({
             compact
           />
         </>
+      ) : selectedMeal ? (
+        <button
+          type="button"
+          onClick={() => placeSelected(date, mealType)}
+          className="w-full text-xs text-primary font-medium text-center py-4 rounded hover:bg-primary/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          aria-label={`Place ${selectedMeal.name} on ${date} ${label}`}
+        >
+          Place here
+        </button>
       ) : (
         <div className="text-xs text-muted-foreground/60 text-center py-4">
-          Drop meal here
+          Drop or pick a meal
         </div>
+      )}
+      {meal && selectedMeal && selectedMeal.id !== meal.id && (
+        <button
+          type="button"
+          onClick={() => placeSelected(date, mealType)}
+          className="mt-1 w-full text-[11px] text-primary underline"
+          aria-label={`Replace ${meal.name} with ${selectedMeal.name}`}
+        >
+          Replace with {selectedMeal.name}
+        </button>
       )}
     </div>
   );

@@ -104,6 +104,8 @@ export async function upsertMealLocal(
   }
 }
 
+// Views are not recorded in meal_history: nothing reads them, and they were
+// written on every page load (several times per visit).
 export async function getMeal(
   id: string,
   isAuthenticated: boolean,
@@ -114,12 +116,6 @@ export async function getMeal(
 
   try {
     const result = await getMealAdapter(isAuthenticated).get(id);
-
-    // Fire-and-forget: a failed history write must not block viewing.
-    if (result && isAuthenticated) {
-      MealHistoryService.recordMealAction(result.id, 'viewed', { source: 'getMeal' })
-        .catch(historyError => console.error('Failed to record meal view history:', historyError));
-    }
 
     return { success: true, data: result };
   } catch (error) {
@@ -174,4 +170,34 @@ export async function duplicateLocalMeal(meal: Meal): Promise<ServiceResponse<St
     instructions: meal.instructions || '',
     tags: meal.tags || [],
   });
+}
+
+/**
+ * Record that a signed-in user cooked a meal: sets last_prepared, bumps
+ * usage_count and adds a "cooked" history entry for suggestion ranking.
+ */
+export async function markMealCooked(
+  mealId: string,
+  details: Record<string, unknown> = {},
+): Promise<ServiceResponse<void>> {
+  try {
+    const response = await fetch(`/api/meals/${mealId}/prepare`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      return { success: false, error: payload?.error || 'Failed to mark meal as cooked' };
+    }
+    MealHistoryService.recordMealAction(mealId, 'cooked', details).catch(err =>
+      console.error('Failed to record cooked history:', err),
+    );
+    return { success: true };
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'Failed to mark meal as cooked',
+    };
+  }
 }

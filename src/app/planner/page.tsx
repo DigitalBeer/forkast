@@ -9,9 +9,11 @@ import { WeeklyCalendar } from '@/components/plan/WeeklyCalendar';
 import { MealSuggestionPanel } from '@/components/plan/MealSuggestionPanel';
 import { PlannerFilterBar } from '@/components/plan/PlannerFilterBar';
 import { ReplaceMealDialog } from '@/components/plan/ReplaceMealDialog';
+import { PlannerSelectionContext } from '@/components/plan/PlannerSelection';
 import { PaperPage } from '@/components/layout/PaperPage';
 import type { Meal, MealType } from '@/types/meal';
 import { MealHistoryService } from '@/lib/data/meal-history.service';
+import { markMealCooked } from '@/lib/data/meals';
 import {
   firstEmptySlot,
   placeMeal,
@@ -22,6 +24,7 @@ import {
   type PlannerMeals,
 } from '@/lib/meal-plan/plan-edits';
 import { useAuthStore } from '@/store/auth';
+import { normalizeDietaryPreferences } from '@/lib/data/dietary-options';
 import { usePlannerUrlState } from '@/hooks/planner/usePlannerUrlState';
 import { useWeekPlan } from '@/hooks/planner/useWeekPlan';
 import { useUndoableEdit } from '@/hooks/planner/useUndoableEdit';
@@ -46,7 +49,37 @@ export default function PlannerPage() {
     mealCount: filters.mealCount,
   });
 
+  // Pre-fill the dietary filter from the profile (visible as selected chips).
+  const { applyProfileDietary } = filters;
+  useEffect(() => {
+    if (!user) return;
+    fetch('/api/profile/preferences')
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => applyProfileDietary(normalizeDietaryPreferences(data?.dietaryPreferences)))
+      .catch(() => {});
+  }, [user, applyProfileDietary]);
+
   const [hoveredSlotId, setHoveredSlotId] = useState<string | null>(null);
+  const [selectedMeal, setSelectedMeal] = useState<Meal | null>(null);
+
+  // Escape cancels a tap-to-place selection.
+  useEffect(() => {
+    if (!selectedMeal) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setSelectedMeal(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [selectedMeal]);
+
+  const placeSelected = (date: string, slot: MealType) => {
+    if (!selectedMeal) return;
+    const meal = selectedMeal;
+    if (meals[date]?.[slot]) captureUndo(meals);
+    setMeals(prev => placeMeal(prev, date, slot, meal));
+    setSelectedMeal(null);
+    toast.success(`Added "${meal.name}" to ${format(parseISO(date), 'EEEE')} ${slot}`);
+  };
   const [isSaving, setIsSaving] = useState(false);
   const [replaceDialogMeal, setReplaceDialogMeal] = useState<{
     meal: Meal;
@@ -95,7 +128,12 @@ export default function PlannerPage() {
         ? meal.meal_type
         : 'Dinner';
 
-    const free = firstEmptySlot(meals, weekDays, [slotType]);
+    // Prefer today onwards: earlier days this week have already happened.
+    const today = format(new Date(), 'yyyy-MM-dd');
+    const upcomingDays = weekDays.filter(day => day >= today);
+    const free =
+      firstEmptySlot(meals, upcomingDays, [slotType]) ??
+      firstEmptySlot(meals, weekDays, [slotType]);
     if (!free) {
       setReplaceDialogMeal({ meal, slotType });
       return;
@@ -156,15 +194,11 @@ export default function PlannerPage() {
   };
 
   const handleCooked = async (date: string, mealType: MealType, meal: Meal) => {
-    try {
-      await MealHistoryService.recordMealAction(meal.id, 'cooked', {
-        date,
-        mealType,
-        source: 'meal-plan',
-      });
+    const result = await markMealCooked(meal.id, { date, mealType, source: 'meal-plan' });
+    if (result.success) {
       toast.success(`Marked "${meal.name}" as cooked`);
-    } catch (error) {
-      console.error('Failed to record cooked action:', error);
+    } else {
+      toast.error(result.error ?? 'Failed to mark meal as cooked');
     }
   };
 
@@ -196,6 +230,9 @@ export default function PlannerPage() {
   };
 
   return (
+    <PlannerSelectionContext.Provider
+      value={{ selectedMeal, selectMeal: setSelectedMeal, placeSelected }}
+    >
     <PaperPage>
       <div className="space-y-6">
         {/* Header */}
@@ -219,6 +256,7 @@ export default function PlannerPage() {
           onDietaryTypesChange={filters.changeDietaryTypes}
           mealCount={filters.mealCount}
           onMealCountChange={filters.setMealCount}
+          dietaryFromProfile={filters.dietaryFromProfile}
           filtersActive={filters.filtersActive}
           onClearFilters={filters.clearFilters}
         />
@@ -229,10 +267,28 @@ export default function PlannerPage() {
           </div>
         )}
 
+        {selectedMeal && (
+          <div
+            role="status"
+            className="sticky top-16 z-20 flex items-center justify-between gap-3 rounded border border-primary bg-primary/10 px-4 py-2 text-sm"
+          >
+            <span>
+              Tap a slot to place <strong>{selectedMeal.name}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedMeal(null)}
+              className="text-primary underline"
+            >
+              Cancel
+            </button>
+          </div>
+        )}
+
         {/* Main Content Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Calendar - Takes 2 columns on large screens */}
-          <div className="lg:col-span-2">
+          <div className="lg:col-span-2 order-2 lg:order-1">
             <WeeklyCalendar
               weekStart={weekStart}
               meals={meals}
@@ -248,8 +304,8 @@ export default function PlannerPage() {
             />
           </div>
 
-          {/* Suggestions Panel - Takes 1 column */}
-          <div className="lg:col-span-1">
+          {/* Suggestions Panel - first on phones so it's reachable */}
+          <div className="lg:col-span-1 order-1 lg:order-2">
             <MealSuggestionPanel suggestions={suggestions} />
           </div>
         </div>
@@ -284,5 +340,6 @@ export default function PlannerPage() {
         onClose={closeReplaceDialog}
       />
     </PaperPage>
+    </PlannerSelectionContext.Provider>
   );
 }

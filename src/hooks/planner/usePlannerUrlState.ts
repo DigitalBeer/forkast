@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { DIETARY_TYPES, type DietaryType } from '@/types/meal';
 import { parseWeekStart } from '@/lib/meal-plan/plan-edits';
@@ -44,6 +44,10 @@ export function usePlannerUrlState() {
     parseMealTypes(searchParams.get('meals')),
   );
   const [mealCount, setMealCount] = useState(DEFAULT_MEAL_COUNT);
+  // True while the dietary filter is the default taken from the profile
+  // (shown as selected chips, with a note) rather than one the user picked.
+  const [dietaryFromProfile, setDietaryFromProfile] = useState(false);
+  const dietaryTouchedRef = useRef(Boolean(searchParams.get('dietary')));
 
   // Follow URL changes made elsewhere (links, back/forward).
   useEffect(() => {
@@ -73,7 +77,16 @@ export function usePlannerUrlState() {
     [router],
   );
 
+  /** Use the profile's diets as the starting filter, unless one was chosen. */
+  const applyProfileDietary = useCallback((types: DietaryType[]) => {
+    if (dietaryTouchedRef.current || types.length === 0) return;
+    setDietaryTypes(types);
+    setDietaryFromProfile(true);
+  }, []);
+
   const changeDietaryTypes = (types: DietaryType[]) => {
+    dietaryTouchedRef.current = true;
+    setDietaryFromProfile(false);
     setDietaryTypes(types);
     updateURL(types, mealTypes, weekStart);
   };
@@ -91,6 +104,8 @@ export function usePlannerUrlState() {
   };
 
   const clearFilters = () => {
+    dietaryTouchedRef.current = true;
+    setDietaryFromProfile(false);
     setDietaryTypes([]);
     setMealTypes([ALL_MEAL_TYPES]);
     setMealCount(DEFAULT_MEAL_COUNT);
@@ -109,6 +124,8 @@ export function usePlannerUrlState() {
     changeWeekStart,
     dietaryTypes,
     changeDietaryTypes,
+    applyProfileDietary,
+    dietaryFromProfile,
     mealTypes,
     changeMealTypes,
     mealCount,

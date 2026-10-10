@@ -76,3 +76,25 @@ describe('get-meal-suggestions ranking', () => {
     });
   });
 });
+
+describe('get-meal-suggestions profile preferences', () => {
+  it('leaves out meals containing a disliked ingredient', () => {
+    const meals = [
+      meal({ id: 'risotto', ingredient_names: ['Arborio rice', 'Mushrooms'] }),
+      meal({ id: 'pasta', ingredient_names: ['Spaghetti', 'Tomatoes'] }),
+    ];
+    expect(
+      buildSuggestions(meals, { excludeIngredients: ['mushroom'] }, []).map(s => s.meal.id),
+    ).toEqual(['pasta']);
+  });
+
+  it('ranks favourite styles higher among equally-recent meals', () => {
+    const meals = [
+      meal({ id: 'tacos', name: 'Beef Tacos', tags: ['mexican'] }),
+      meal({ id: 'lasagne', name: 'Lasagne', tags: ['italian'] }),
+    ];
+    expect(
+      buildSuggestions(meals, { preferredStyles: ['italian'] }, []).map(s => s.meal.id),
+    ).toEqual(['lasagne', 'tacos']);
+  });
+});

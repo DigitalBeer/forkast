@@ -105,10 +105,10 @@ export interface MealSuggestionResponse {
 
 // Common meal types and dietary restrictions
 export const MEAL_TYPES = ['Breakfast', 'Lunch', 'Dinner', 'Snack'] as const;
-export const DIETARY_TYPES = ['vegetarian', 'vegan', 'gluten-free', 'dairy-free', 'keto', 'paleo'] as const;
+export { DIETARY_TYPES } from '@/lib/data/dietary-options';
+export type { DietaryType } from '@/lib/data/dietary-options';
 
 export type MealType = typeof MEAL_TYPES[number];
-export type DietaryType = typeof DIETARY_TYPES[number];
 
 // Meal types that can occupy a meal-plan slot. `planned_meals.meal_type` has
 // a DB CHECK constraint of only 'breakfast' | 'lunch' | 'dinner' (no snack) —

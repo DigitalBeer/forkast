@@ -120,7 +120,7 @@ export function LandingPage() {
             Ready to Start Planning?
           </h2>
           <p className="text-lg text-muted-foreground mb-8">
-            Join thousands of home cooks who have simplified their meal planning with Forkast.
+            Plan the week, shop once, and stop asking &ldquo;what&rsquo;s for dinner?&rdquo;
           </p>
           <Link
             href="/signup"

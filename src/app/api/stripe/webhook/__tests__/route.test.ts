@@ -37,9 +37,7 @@ function mockProfilesUpdateChain(
   lookupId: string | null = 'user-1',
 ) {
   return {
-    update: vi.fn().mockReturnValue({
-      eq: vi.fn().mockResolvedValue({ error: updateError }),
-    }),
+    upsert: vi.fn().mockResolvedValue({ error: updateError }),
     select: vi.fn().mockReturnValue({
       eq: vi.fn().mockReturnValue({
         maybeSingle: vi.fn().mockResolvedValue({
@@ -129,7 +127,7 @@ describe('POST /api/stripe/webhook', () => {
       id: 'evt_new',
       type: 'checkout.session.completed',
     });
-    expect(profilesChain.update).toHaveBeenCalledWith(
+    expect(profilesChain.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ subscription_status: 'premium' }),
     );
   });
@@ -163,7 +161,7 @@ describe('POST /api/stripe/webhook', () => {
     expect(response.status).toBe(200);
     expect(json).toEqual({ received: true, duplicate: true });
     // The event was never processed -- profiles must not have been touched.
-    expect(profilesChain.update).not.toHaveBeenCalled();
+    expect(profilesChain.upsert).not.toHaveBeenCalled();
   });
 
   it('fails open and still processes the event when the dedupe write hits an unrelated error', async () => {
@@ -194,7 +192,7 @@ describe('POST /api/stripe/webhook', () => {
 
     expect(response.status).toBe(200);
     expect(json).toEqual({ received: true });
-    expect(profilesChain.update).toHaveBeenCalled();
+    expect(profilesChain.upsert).toHaveBeenCalled();
   });
 
   it('returns 500 and un-records the event when the profile update fails', async () => {
@@ -241,7 +239,7 @@ describe('POST /api/stripe/webhook', () => {
     const response = await POST(makeRequest() as unknown as import('next/server').NextRequest);
 
     expect(response.status).toBe(200);
-    expect(profilesChain.update).toHaveBeenCalledWith(
+    expect(profilesChain.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ subscription_status: expected }),
     );
   });

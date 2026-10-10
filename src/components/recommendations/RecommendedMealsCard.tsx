@@ -15,7 +15,7 @@ interface UserRecommendation {
     sourceUserCount: number;
 }
 
-export function RecommendedMealsCard() {
+export function RecommendedMealsCard({ hideWhenEmpty = false }: { hideWhenEmpty?: boolean } = {}) {
     const queryClient = useQueryClient();
     const [dismissingId, setDismissingId] = useState<string | null>(null);
     const [addingId, setAddingId] = useState<string | null>(null);
@@ -95,6 +95,10 @@ export function RecommendedMealsCard() {
             setAddingId(null);
         }
     };
+
+    if (hideWhenEmpty && !isLoading && !error && (!recommendations || recommendations.length === 0)) {
+        return null;
+    }
 
     return (
         <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-6 lg:col-span-2">

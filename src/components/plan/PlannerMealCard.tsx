@@ -7,6 +7,7 @@ import { Eye } from 'lucide-react';
 import type { Meal } from '@/types/meal';
 import { MealTypeIcon } from '@/components/ui/MealTypeIcon';
 import { MealImage } from '@/components/meals/MealImage';
+import { usePlannerSelection } from './PlannerSelection';
 
 interface PlannerMealCardProps {
   meal: Meal;
@@ -15,6 +16,8 @@ interface PlannerMealCardProps {
   onCooked?: () => void;
   onSkip?: () => void;
   compact?: boolean;
+  /** Suggestion-panel cards: show an "Add to plan" button for tap-to-place. */
+  selectable?: boolean;
 }
 
 export function PlannerMealCard({
@@ -24,7 +27,10 @@ export function PlannerMealCard({
   onCooked,
   onSkip,
   compact = false,
+  selectable = false,
 }: PlannerMealCardProps) {
+  const { selectedMeal, selectMeal } = usePlannerSelection();
+  const isSelected = selectable && selectedMeal?.id === meal.id;
   const [{ isDragging }, drag] = useDrag(
     () => ({
       type: 'meal',
@@ -48,6 +54,7 @@ export function PlannerMealCard({
   const finalClassName = `
     bg-card rounded-lg shadow-sm border border-border cursor-move transition-all duration-200
     ${isDragging ? 'opacity-50' : 'opacity-100'}
+    ${isSelected ? 'ring-2 ring-primary' : ''}
     ${compact ? 'p-2' : 'p-3'}
   `;
 
@@ -96,6 +103,21 @@ export function PlannerMealCard({
           >
             {lastPreparedText}
           </div>
+
+          {selectable && (
+            <button
+              type="button"
+              onClick={() => selectMeal(isSelected ? null : meal)}
+              aria-pressed={isSelected}
+              className={`mt-2 text-xs px-2 py-1 rounded border transition-colors ${
+                isSelected
+                  ? 'bg-primary text-primary-foreground border-primary'
+                  : 'border-primary/60 text-primary hover:bg-primary/10'
+              }`}
+            >
+              {isSelected ? 'Selected - tap a slot' : 'Add to plan'}
+            </button>
+          )}
         </div>
 
         <div className="flex flex-col space-y-1 ml-2">
@@ -106,6 +128,7 @@ export function PlannerMealCard({
                 onClick={onRemove}
                 className="text-gray-400 hover:text-red-600 transition-colors"
                 title="Remove meal"
+                aria-label={`Remove ${meal.name}`}
               >
                 <svg
                   className="w-4 h-4"
@@ -124,8 +147,9 @@ export function PlannerMealCard({
             )}
             {onDuplicate && (
               <button
-                className="text-gray-400 hover:text-blue-600 transition-colors"
+                className="text-gray-400 hover:text-primary transition-colors"
                 title="Duplicate meal"
+                aria-label={`Copy ${meal.name} to the next empty slot`}
                 onClick={onDuplicate}
               >
                 <svg
@@ -151,8 +175,9 @@ export function PlannerMealCard({
               {onCooked && (
                 <button
                   onClick={onCooked}
-                  className="text-gray-400 hover:text-green-600 transition-colors"
+                  className="text-gray-400 hover:text-primary transition-colors"
                   title="Mark as cooked"
+                  aria-label={`Mark ${meal.name} as cooked`}
                 >
                   <svg
                     className="w-4 h-4"
@@ -174,6 +199,7 @@ export function PlannerMealCard({
                   onClick={onSkip}
                   className="text-gray-400 hover:text-orange-600 transition-colors"
                   title="Skip meal"
+                  aria-label={`Skip ${meal.name}`}
                 >
                   <svg
                     className="w-4 h-4"
@@ -196,8 +222,9 @@ export function PlannerMealCard({
           {/* View meal button */}
           <Link
             href={`/meals/${meal.id}`}
-            className="text-blue-500 hover:text-blue-700 transition-colors"
+            className="text-primary/70 hover:text-primary transition-colors"
             title="View meal details"
+            aria-label={`View ${meal.name}`}
           >
             <Eye className="w-4 h-4" />
           </Link>

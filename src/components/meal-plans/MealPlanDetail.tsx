@@ -154,14 +154,14 @@ export function MealPlanDetail({ mealPlanId }: { mealPlanId: string }) {
               <button
                 type="button"
                 onClick={() => setIsShareModalOpen(true)}
-                className="flex items-center gap-1 px-4 py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 transition-colors"
+                className="flex items-center gap-1 px-4 py-2 bg-primary text-white font-medium rounded-md hover:bg-primary/90 transition-colors"
               >
                 <Share2 className="w-4 h-4" />
                 Share
               </button>
               <Link
                 href={`/meal-plans/${mealPlanId}/shopping-list`}
-                className="px-4 py-2 bg-green-600 text-white font-medium rounded-md hover:bg-green-700 transition-colors"
+                className="px-4 py-2 bg-primary text-white font-medium rounded-md hover:bg-primary/90 transition-colors"
                 data-testid="shopping-list-button"
               >
                 Shopping List
@@ -194,7 +194,7 @@ export function MealPlanDetail({ mealPlanId }: { mealPlanId: string }) {
                 type="button"
                 onClick={handleDuplicate}
                 disabled={isDuplicating}
-                className="px-4 py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed transition-colors"
+                className="px-4 py-2 bg-primary text-white font-medium rounded-md hover:bg-primary/90 disabled:bg-blue-400 disabled:cursor-not-allowed transition-colors"
                 data-testid="duplicate-meal-plan"
               >
                 {isDuplicating ? 'Duplicating...' : 'Duplicate'}

@@ -76,9 +76,7 @@ export default function PlanViewPage() {
   }
 
   const sortedDates = Object.keys(mealPlan.meals).sort();
-  const weekRange = sortedDates.length > 0 
-    ? `${format(parseISO(sortedDates[0]), 'MMM d')} - ${format(parseISO(sortedDates[sortedDates.length - 1]), 'MMM d, yyyy')}`
-    : '';
+  const weekRange = `${format(parseISO(mealPlan.startDate), 'MMM d')} - ${format(parseISO(mealPlan.endDate), 'MMM d, yyyy')}`;
 
   const canPrint = sortedDates.length > 0;
 
@@ -202,7 +200,11 @@ export default function PlanViewPage() {
 
 function MealCard({ meal, mealType }: { meal: MealPlanMeal; mealType: string }) {
   return (
-    <div className="rounded p-4 wobble transition-colors" style={{ border: '1px solid var(--forkast-rule)' }}>
+    <Link
+      href={`/meals/${meal.id}`}
+      className="block rounded p-4 wobble transition-colors hover:bg-forkast-crimson/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      style={{ border: '1px solid var(--forkast-rule)' }}
+    >
       <div className="flex items-start gap-3">
         <MealImage
           src={meal.thumbnail}
@@ -224,6 +226,6 @@ function MealCard({ meal, mealType }: { meal: MealPlanMeal; mealType: string }) 
           </h3>
         </div>
       </div>
-    </div>
+    </Link>
   );
 }

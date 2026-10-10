@@ -236,6 +236,8 @@ describe('categorizeIngredient whole-word matching (REMEDIATION-PLAN-2 BUG-11a)'
     ['red onions', 'produce'],
     ['chicken thighs', 'meat'],
     ['tomatoes', 'produce'],
+    ['blueberries', 'produce'],
+    ['lasagne sheets', 'pantry'],
   ])('%s -> %s', (name, category) => {
     expect(categorizeIngredient(name)).toBe(category);
   });

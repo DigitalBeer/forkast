@@ -1,6 +1,7 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { normalizeDietaryPreferences } from '@/lib/data/dietary-options';
 import type { UserPreferences } from '@/lib/data/dietary-options';
 import DietaryPreferencesStep from './DietaryPreferencesStep';
 import DislikedIngredientsStep from './DislikedIngredientsStep';
@@ -29,7 +30,32 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
 
   const isLastStep = step === STEPS.length - 1;
 
-  const savePreferences = async (completed: boolean) => {
+  // Start from what's already saved, so editing later doesn't wipe it.
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/profile/preferences')
+      .then(res => (res.ok ? res.json() : null))
+      .then(data => {
+        if (cancelled || !data) return;
+        const mtp = (data.mealTypePreferences ?? {}) as Partial<UserPreferences['mealTypePreferences']>;
+        setPrefs({
+          dietaryPreferences: normalizeDietaryPreferences(data.dietaryPreferences),
+          dislikedIngredients: Array.isArray(data.dislikedIngredients) ? data.dislikedIngredients : [],
+          mealTypePreferences: {
+            breakfast: mtp.breakfast ?? [],
+            lunch: mtp.lunch ?? [],
+            dinner: mtp.dinner ?? [],
+          },
+        });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  /** Returns true if the preferences were saved. */
+  const savePreferences = async (): Promise<boolean> => {
     setSaving(true);
     setError(null);
     try {
@@ -40,12 +66,14 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
           dietaryPreferences: prefs.dietaryPreferences,
           dislikedIngredients: prefs.dislikedIngredients,
           mealTypePreferences: prefs.mealTypePreferences,
-          onboardingCompleted: completed,
+          onboardingCompleted: true,
         }),
       });
       if (!res.ok) throw new Error('Failed to save preferences');
+      return true;
     } catch {
-      setError('Could not save preferences. You can update them later in Account Settings.');
+      setError('Could not save your preferences. Please try again.');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -53,16 +81,16 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
 
   const handleNext = async () => {
     if (isLastStep) {
-      await savePreferences(true);
-      setDone(true);
+      if (await savePreferences()) setDone(true);
     } else {
       setStep((s) => s + 1);
     }
   };
 
+  // Skipping still marks onboarding as done (with whatever was picked so
+  // far) so the user isn't sent back here; preferences can be edited later.
   const handleSkip = async () => {
-    await savePreferences(false);
-    onSkip();
+    if (await savePreferences()) onSkip();
   };
 
   if (done) {
@@ -83,7 +111,7 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
           {STEPS.map((label, i) => (
             <span
               key={label}
-              className={`text-xs font-medium ${i <= step ? 'text-green-600' : 'text-gray-400'}`}
+              className={`text-xs font-medium ${i <= step ? 'text-primary' : 'text-gray-400'}`}
             >
               {label}
             </span>
@@ -91,7 +119,7 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
         </div>
         <div className="w-full bg-gray-200 rounded-full h-1.5">
           <div
-            className="bg-green-500 h-1.5 rounded-full transition-all duration-300"
+            className="bg-primary h-1.5 rounded-full transition-all duration-300"
             style={{ width: `${((step + 1) / STEPS.length) * 100}%` }}
           />
         </div>
@@ -149,7 +177,7 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
             type="button"
             onClick={handleNext}
             disabled={saving}
-            className="px-6 py-2 text-sm bg-green-600 hover:bg-green-700 text-white font-semibold rounded-lg transition-colors disabled:opacity-50"
+            className="px-6 py-2 text-sm bg-primary hover:bg-primary/90 text-primary-foreground font-semibold rounded-lg transition-colors disabled:opacity-50"
           >
             {saving ? 'Saving...' : isLastStep ? 'Finish' : 'Next'}
           </button>
