@@ -115,3 +115,6 @@ build/*
 
 # Stray file created by `> nul` redirects on Windows shells
 nul
+
+# Local Supabase stack for manual testing (schema snapshot, test user)
+.local-supabase/

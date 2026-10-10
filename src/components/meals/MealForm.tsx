@@ -19,6 +19,7 @@ import { useSubscription } from "@/hooks/useSubscription";
 import { RecipeImportModal } from "./RecipeImportModal";
 import { Crown, Link as LinkIcon } from "lucide-react";
 import { MealTypeIcon } from "@/components/ui/MealTypeIcon";
+import { toast } from "sonner";
 import type { ScrapedRecipe } from "@/lib/scraping/types";
 
 // Validation schema
@@ -79,16 +80,10 @@ export const mealSchema = z.object({
       if (!hasAny) return;
 
       if (!(ingredient.name ?? "").trim()) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['name'], message: 'Ingredient required' });
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['name'], message: 'Add the ingredient name (or remove this row)' });
       }
-
-      if (ingredient.quantity === undefined) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['quantity'], message: 'Qty must be >0' });
-      }
-
-      if (!(ingredient.unit ?? "").trim()) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['unit'], message: 'Unit is required' });
-      }
+      // Quantity and unit are optional: "Salt", "2 Onions" and "400 g Chickpeas"
+      // are all valid. A provided quantity must still be > 0 (checked above).
     })
     .array()
     .optional()
@@ -163,8 +158,8 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
     await onSubmit(cleaned);
   }
 
-  const onFormError = (errors: FieldErrors) => {
-    console.error("Form validation errors:", errors);
+  const onFormError = (_errors: FieldErrors) => {
+    toast.error("Please fix the highlighted fields before saving.");
   };
 
   const handleRecipeImport = (recipe: ScrapedRecipe) => {
@@ -367,9 +362,9 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
                   {...register(`ingredients.${index}.name` as const)}
                   className="w-full"
                 />
-                {errors.ingredients?.[index]?.name && (
+                {(errors.ingredients?.[index]?.name || errors.ingredients?.[index]?.quantity) && (
                   <p id={`ingredient-${index + 1}-error`} className="text-xs text-destructive mt-1" role="alert">
-                    {errors.ingredients[index]?.name?.message}
+                    {errors.ingredients?.[index]?.name?.message ?? errors.ingredients?.[index]?.quantity?.message}
                   </p>
                 )}
               </div>
@@ -386,6 +381,7 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
                     min="0"
                     placeholder="Qty"
                     aria-label={`Quantity for ingredient ${index + 1}`}
+                    aria-invalid={!!errors.ingredients?.[index]?.quantity}
                     {...register(`ingredients.${index}.quantity`)}
                     className="w-full"
                   />
@@ -401,16 +397,21 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
                     aria-label={`Unit for ingredient ${index + 1}`}
                     {...register(`ingredients.${index}.unit` as const)}
                   >
-                    <option value="">-</option>
+                    <option value="">–</option>
                     <option value="g">g</option>
                     <option value="kg">kg</option>
                     <option value="oz">oz</option>
                     <option value="lb">lb</option>
                     <option value="ml">ml</option>
+                    <option value="l">l</option>
                     <option value="cup">cup</option>
                     <option value="tsp">tsp</option>
                     <option value="tbsp">tbsp</option>
                     <option value="pinch">pinch</option>
+                    <option value="clove">clove</option>
+                    <option value="tin">tin</option>
+                    <option value="pack">pack</option>
+                    <option value="bunch">bunch</option>
                   </select>
                 </div>
 

@@ -1,6 +1,7 @@
 export interface Ingredient {
   name: string;
-  quantity: number;
+  /** Omitted for things like "salt" or "a bunch of herbs". */
+  quantity?: number;
   unit: string;
 }
 
@@ -24,7 +25,7 @@ export interface Meal {
  * `Ingredient[]`. `meals.ingredients` is jsonb, but older rows hold a
  * JSON-encoded string, and some very old data is plain comma-separated text,
  * so accept all three. Items without a name are dropped; a missing or invalid
- * quantity becomes 1 and a missing unit becomes ''.
+ * quantity is left out and a missing unit becomes ''.
  */
 export function parseIngredients(value: unknown): Ingredient[] {
   if (value === null || value === undefined) return [];
@@ -39,7 +40,7 @@ export function parseIngredients(value: unknown): Ingredient[] {
         .split(',')
         .map(part => part.trim())
         .filter(Boolean)
-        .map(name => ({ name, quantity: 1, unit: '' }));
+        .map(name => ({ name, unit: '' }));
     }
   }
 
@@ -57,13 +58,8 @@ export function parseIngredients(value: unknown): Ingredient[] {
         : typeof rawQty === 'string'
           ? Number.parseFloat(rawQty)
           : NaN;
-    return [
-      {
-        name,
-        quantity: Number.isFinite(qty) && qty > 0 ? qty : 1,
-        unit: typeof obj.unit === 'string' ? obj.unit : '',
-      },
-    ];
+    const unit = typeof obj.unit === 'string' ? obj.unit : '';
+    return [Number.isFinite(qty) && qty > 0 ? { name, quantity: qty, unit } : { name, unit }];
   });
 }
 

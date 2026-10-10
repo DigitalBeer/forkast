@@ -13,7 +13,7 @@ import { parseIngredients, type Meal } from "@/types/meal";
 export default function EditMealPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
-  const { user } = useAuthStore();
+  const { user, loading: authLoading } = useAuthStore();
 
   const [meal, setMeal] = useState<Meal | null>(null);
   const [loading, setLoading] = useState(true);
@@ -21,24 +21,35 @@ export default function EditMealPage() {
 
   // Fetch existing meal
   useEffect(() => {
-    async function fetchMeal() {
-      if (!params?.id) return;
+    // Wait until AuthProvider knows whether we're signed in: before that,
+    // `user` is unknown and the lookup would go to the wrong store.
+    if (!params?.id || authLoading) return;
+    let cancelled = false;
+
+    async function fetchMeal(id: string) {
       setLoading(true);
+      setError(null);
       try {
-        const response = await getMeal(params.id, !!user);
+        const response = await getMeal(id, !!user);
+        if (cancelled) return;
         if (response.success && response.data) {
           setMeal(response.data as Meal);
         } else {
-          throw new Error(response.error || 'Failed to fetch meal data');
+          setMeal(null);
+          setError(response.success ? null : response.error || 'Failed to fetch meal data');
         }
-      } catch (err: unknown) {  
-        setError(err instanceof Error ? err.message : "Failed to load meal");
+      } catch (err: unknown) {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load meal");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
-    fetchMeal();
-  }, [params?.id, user]);
+    fetchMeal(params.id);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [params?.id, user, authLoading]);
 
   async function handleSubmit(data: MealFormInputs) {
     if (!params?.id) return;
