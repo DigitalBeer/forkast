@@ -36,6 +36,23 @@ and REMEDIATION-PLAN-2.md for the history behind most of these.
 - Never edit a migration that has already been applied; add a new one.
   Don't push migrations to the live database. Leave that to the owner.
 
+- A trigger (`on_auth_user_created`) creates the `profiles` row at sign-up.
+  Service-role writes to `profiles` still upsert by `id` rather than update.
+
+## Product conventions
+
+- Diets: one list, `DIETARY_TYPES` / `DIETARY_OPTIONS` in
+  `src/lib/data/dietary-options.ts`. Store the lowercase ids; read stored
+  values through `normalizeDietaryPreferences()` (older rows hold labels).
+- "Cooked" = `markMealCooked()` in `src/lib/data/meals.ts` (sets
+  `last_prepared`, bumps `usage_count`, adds a history row). Views are not
+  recorded.
+- The planner must stay usable without drag and drop: tap-to-place lives in
+  `src/components/plan/PlannerSelection.tsx`.
+- Feature lists shown to users come from `FREE_FEATURES` / `PREMIUM_FEATURES`
+  in `src/lib/subscription.ts`. Only list what exists.
+- Pages use `PaperPage`; keep anything wide behind the `sm:` breakpoint.
+
 ## Dates
 
 - Parse `yyyy-MM-dd` strings with `parseISO` from date-fns, never
