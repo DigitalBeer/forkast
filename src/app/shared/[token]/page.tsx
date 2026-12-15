@@ -6,6 +6,7 @@ import { Calendar } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { parseIngredients } from '@/types/meal';
+import { queryKeys } from '@/lib/query-keys';
 
 const SLOTS = [
   { key: 'breakfast', label: 'Breakfast' },
@@ -42,7 +43,7 @@ export default function SharedMealPlanPage({
   params: { token: string };
 }) {
   const { data, isLoading, error } = useQuery<SharedPlanData>({
-    queryKey: ['shared-meal-plan', params.token],
+    queryKey: queryKeys.mealPlans.shared(params.token),
     queryFn: async () => {
       const response = await fetch(`/api/shared/${params.token}`);
       if (!response.ok) {

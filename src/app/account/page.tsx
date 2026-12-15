@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
-import { useRouter } from 'next/navigation';
-import { Crown, CreditCard, Calendar, AlertCircle, Check } from 'lucide-react';
+import { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { Crown, CreditCard, Calendar, AlertCircle, Check, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { PaperPage } from '@/components/layout/PaperPage';
 import { toast } from 'sonner';
+import { useAuthStore } from '@/store/auth';
+import { useSubscription } from '@/hooks/useSubscription';
 import {
   FREE_TIER_MEAL_LIMIT,
   FREE_TIER_WARNING_THRESHOLD,
@@ -14,65 +15,70 @@ import {
   PREMIUM_PRICE_LABEL,
 } from '@/lib/subscription';
 
-interface SubscriptionData {
-  subscription_status: 'free' | 'premium';
-  subscription_current_period_end: string | null;
-  stripe_customer_id: string | null;
+function CheckoutSuccessBanner({ onSuccess }: { onSuccess: () => Promise<unknown> }) {
+  const searchParams = useSearchParams();
+  const isSuccess = searchParams.get('success') === 'true';
+
+  useEffect(() => {
+    if (isSuccess) {
+      void onSuccess();
+    }
+  }, [isSuccess, onSuccess]);
+
+  if (!isSuccess) return null;
+
+  return (
+    <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-6 flex items-center gap-3">
+      <CheckCircle2 className="w-5 h-5 text-green-600 flex-shrink-0" />
+      <p className="text-sm font-medium text-green-900">
+        Welcome to Premium! Your subscription is active.
+      </p>
+    </div>
+  );
 }
 
 export default function AccountPage() {
-  const [loading, setLoading] = useState(true);
-  const [subscription, setSubscription] = useState<SubscriptionData | null>(null);
-  const [mealCount, setMealCount] = useState(0);
+  const user = useAuthStore(s => s.user);
+  const authLoading = useAuthStore(s => s.loading);
+  const {
+    isPremium,
+    mealCount,
+    currentPeriodEnd,
+    hasStripeCustomer,
+    loading: subLoading,
+    refetch,
+  } = useSubscription();
+  const [billingLoading, setBillingLoading] = useState(false);
   const router = useRouter();
 
   useEffect(() => {
-    async function loadAccountData() {
-      const supabase = createClient();
-      
-      const { data: { user } } = await supabase.auth.getUser();
-      
-      if (!user) {
-        router.push('/login');
-        return;
-      }
-
-      // Get subscription data
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('subscription_status, subscription_current_period_end, stripe_customer_id')
-        .eq('id', user.id)
-        .single();
-
-      setSubscription(profile);
-
-      // Get meal count
-      const { count } = await supabase
-        .from('meals')
-        .select('*', { count: 'exact', head: true })
-        .eq('user_id', user.id);
-
-      setMealCount(count || 0);
-      setLoading(false);
+    if (!authLoading && !user) {
+      router.push('/login');
     }
-
-    loadAccountData();
-  }, [router]);
+  }, [authLoading, user, router]);
 
   const handleManageBilling = async () => {
-    const response = await fetch('/api/stripe/portal', {
-      method: 'POST',
-    });
+    if (billingLoading) return;
+    setBillingLoading(true);
+    try {
+      const response = await fetch('/api/stripe/portal', {
+        method: 'POST',
+      });
 
-    if (response.ok) {
-      const { url } = await response.json();
-      window.location.href = url;
-    } else {
+      if (response.ok) {
+        const { url } = await response.json();
+        window.location.href = url;
+      } else {
+        toast.error('Could not open billing settings. Please try again.');
+      }
+    } catch {
       toast.error('Could not open billing settings. Please try again.');
+    } finally {
+      setBillingLoading(false);
     }
   };
 
-  if (loading) {
+  if (authLoading || subLoading || !user) {
     return (
       <PaperPage>
         <div className="flex items-center justify-center py-32">
@@ -85,15 +91,17 @@ export default function AccountPage() {
     );
   }
 
-  const isPremium = subscription?.subscription_status === 'premium';
-  const periodEnd = subscription?.subscription_current_period_end 
-    ? new Date(subscription.subscription_current_period_end)
-    : null;
+  const periodEnd = currentPeriodEnd ? new Date(currentPeriodEnd) : null;
+  const remainingMeals = Math.max(0, FREE_TIER_MEAL_LIMIT - mealCount);
 
   return (
     <PaperPage>
       <div className="max-w-4xl mx-auto">
         <h1 className="text-3xl font-hand font-bold text-forkast-ink mb-8">Account Settings</h1>
+
+        <Suspense fallback={null}>
+          <CheckoutSuccessBanner onSuccess={refetch} />
+        </Suspense>
 
         {/* Subscription Status Card */}
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
@@ -125,10 +133,10 @@ export default function AccountPage() {
             <div className="flex items-center gap-2 text-sm text-gray-600 mb-4">
               <Calendar className="w-4 h-4" />
               <span>
-                Renews on {periodEnd.toLocaleDateString('en-GB', { 
-                  day: 'numeric', 
-                  month: 'long', 
-                  year: 'numeric' 
+                Renews on {periodEnd.toLocaleDateString('en-GB', {
+                  day: 'numeric',
+                  month: 'long',
+                  year: 'numeric',
                 })}
               </span>
             </div>
@@ -143,7 +151,7 @@ export default function AccountPage() {
             </div>
             {!isPremium && (
               <div className="w-full bg-gray-200 rounded-full h-2">
-                <div 
+                <div
                   className="bg-primary h-2 rounded-full transition-all"
                   style={{ width: `${Math.min((mealCount / FREE_TIER_MEAL_LIMIT) * 100, 100)}%` }}
                 />
@@ -153,7 +161,7 @@ export default function AccountPage() {
         </div>
 
         {/* Billing Management */}
-        {isPremium && subscription?.stripe_customer_id && (
+        {isPremium && hasStripeCustomer && (
           <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
             <div className="flex items-start justify-between">
               <div className="flex items-center gap-3">
@@ -161,7 +169,7 @@ export default function AccountPage() {
                   <CreditCard className="w-6 h-6 text-primary" />
                 </div>
                 <div>
-                  <h2 className="text-lg font-semibold text-gray-900">Billing & Payments</h2>
+                  <h2 className="text-lg font-semibold text-gray-900">Billing &amp; Payments</h2>
                   <p className="text-sm text-gray-600">
                     Manage your payment methods and billing history
                   </p>
@@ -169,9 +177,10 @@ export default function AccountPage() {
               </div>
               <button
                 onClick={handleManageBilling}
-                className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors font-medium text-gray-700"
+                disabled={billingLoading}
+                className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors font-medium text-gray-700 disabled:opacity-50 disabled:cursor-not-allowed"
               >
-                Manage
+                {billingLoading ? 'Opening...' : 'Manage'}
               </button>
             </div>
           </div>
@@ -184,11 +193,12 @@ export default function AccountPage() {
               <AlertCircle className="w-5 h-5 text-yellow-600 flex-shrink-0 mt-0.5" />
               <div className="flex-1">
                 <h3 className="font-semibold text-yellow-900 mb-1">
-                  Approaching Meal Limit
+                  {remainingMeals === 0 ? 'Meal Limit Reached' : 'Approaching Meal Limit'}
                 </h3>
                 <p className="text-sm text-yellow-800 mb-3">
-                  You have {FREE_TIER_MEAL_LIMIT - mealCount} meal{FREE_TIER_MEAL_LIMIT - mealCount === 1 ? '' : 's'} remaining on the free tier.
-                  Upgrade to Premium for unlimited meals.
+                  {remainingMeals === 0
+                    ? `You have reached the free tier limit of ${FREE_TIER_MEAL_LIMIT} meals. Upgrade to Premium for unlimited meals.`
+                    : `You have ${remainingMeals} meal${remainingMeals === 1 ? '' : 's'} remaining on the free tier. Upgrade to Premium for unlimited meals.`}
                 </p>
                 <Link
                   href="/pricing"

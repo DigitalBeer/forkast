@@ -480,5 +480,41 @@ describe('Schema.org JSON-LD Parser', () => {
       const result = parseSchemaOrgRecipe(html, 'https://example.com');
       expect(result?.ingredients).toEqual([]);
     });
+
+    it('extracts image URL from an array of ImageObjects and rejects non-http URLs', () => {
+      const htmlWithArray = `
+        <html><head><script type="application/ld+json">
+          {"@type":"Recipe","name":"Pie","image":[{"@type":"ImageObject","url":"https://example.com/a.jpg"}]}
+        </script></head></html>
+      `;
+      expect(parseSchemaOrgRecipe(htmlWithArray, 'https://example.com')?.imageUrl).toBe(
+        'https://example.com/a.jpg',
+      );
+
+      const htmlWithJs = `
+        <html><head><script type="application/ld+json">
+          {"@type":"Recipe","name":"Pie","image":"javascript:alert(1)"}
+        </script></head></html>
+      `;
+      expect(parseSchemaOrgRecipe(htmlWithJs, 'https://example.com')?.imageUrl).toBeUndefined();
+    });
+
+    it('handles non-string durations and deeply nested JSON-LD arrays safely', () => {
+      let nested: unknown = { '@type': 'Recipe', name: 'Deep' };
+      for (let i = 0; i < 25; i++) {
+        nested = [nested];
+      }
+      const deepHtml = `<html><head><script type="application/ld+json">${JSON.stringify(nested)}</script></head></html>`;
+      expect(parseSchemaOrgRecipe(deepHtml, 'https://example.com')).toBeNull();
+
+      const numDurationHtml = `
+        <html><head><script type="application/ld+json">
+          {"@type":"Recipe","name":"Quick","prepTime":30}
+        </script></head></html>
+      `;
+      const parsed = parseSchemaOrgRecipe(numDurationHtml, 'https://example.com');
+      expect(parsed?.name).toBe('Quick');
+      expect(parsed?.prepTime).toBeUndefined();
+    });
   });
 });

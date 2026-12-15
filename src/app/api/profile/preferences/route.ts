@@ -2,12 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/supabase/require-user";
 import { logError } from "@/lib/logger";
 import { normalizeDietaryPreferences } from "@/lib/data/dietary-options";
+import { parseJsonBody, profilePreferencesPutSchema } from "@/lib/validation/api";
 
 export const dynamic = 'force-dynamic';
-
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(v => typeof v === "string");
-}
 
 export async function GET() {
   try {
@@ -60,36 +57,24 @@ export async function PUT(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body || typeof body !== "object") {
-      return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+    const parsed = await parseJsonBody(req, profilePreferencesPutSchema);
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
     }
 
+    const body = parsed.data;
     const updates: Record<string, unknown> = {};
 
     if (body.dietaryPreferences !== undefined) {
-      if (!isStringArray(body.dietaryPreferences)) {
-        return NextResponse.json({ error: "dietaryPreferences must be an array of strings" }, { status: 400 });
-      }
       updates.dietary_preferences = normalizeDietaryPreferences(body.dietaryPreferences);
     }
     if (body.dislikedIngredients !== undefined) {
-      if (!isStringArray(body.dislikedIngredients)) {
-        return NextResponse.json({ error: "dislikedIngredients must be an array of strings" }, { status: 400 });
-      }
       updates.disliked_ingredients = body.dislikedIngredients;
     }
     if (body.mealTypePreferences !== undefined) {
-      const value = body.mealTypePreferences;
-      if (!value || typeof value !== "object" || Array.isArray(value)) {
-        return NextResponse.json({ error: "mealTypePreferences must be an object" }, { status: 400 });
-      }
-      updates.meal_type_preferences = value;
+      updates.meal_type_preferences = body.mealTypePreferences;
     }
     if (body.onboardingCompleted !== undefined) {
-      if (typeof body.onboardingCompleted !== "boolean") {
-        return NextResponse.json({ error: "onboardingCompleted must be a boolean" }, { status: 400 });
-      }
       updates.onboarding_completed = body.onboardingCompleted;
     }
 

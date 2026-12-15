@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { addDays, format, parseISO } from 'date-fns';
-import { fromDbMealType, toDbMealType, type Meal } from '@/types/meal';
-import { MealHistoryService } from '@/lib/data/meal-history.service';
+import { fromDbMealType, toDbMealType } from '@/types/meal';
 import { PLANNER_SLOTS, type PlannerMeals } from '@/lib/meal-plan/plan-edits';
+import { queryKeys } from '@/lib/query-keys';
 
 type ApiDayMeals = Partial<
   Record<'breakfast' | 'lunch' | 'dinner', { id: string; name: string; type: string; thumbnail?: string }>
@@ -78,6 +78,7 @@ export function useWeekPlan(weekStart: string) {
         startDate: weekStart,
         endDate: format(addDays(parseISO(weekStart), 6), 'yyyy-MM-dd'),
         meals: payloadMeals,
+        recordHistory: true,
       }),
     });
 
@@ -88,20 +89,10 @@ export function useWeekPlan(weekStart: string) {
 
     // Invalidate plan queries so /plan, Dashboard, and History show the saved week immediately.
     await Promise.all([
-      queryClient.invalidateQueries({ queryKey: ['latest-meal-plan'] }),
-      queryClient.invalidateQueries({ queryKey: ['upcoming-plans'] }),
-      queryClient.invalidateQueries({ queryKey: ['meal-plan-history'] }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.mealPlans.latest }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.mealPlans.upcoming }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.mealPlans.historyRoot }),
     ]);
-
-    // Fire-and-forget history for suggestion ranking.
-    for (const [date, dayMeals] of Object.entries(meals)) {
-      for (const [mealType, meal] of Object.entries(dayMeals) as Array<[string, Meal | undefined]>) {
-        if (!meal) continue;
-        MealHistoryService.recordMealAction(meal.id, 'planned', { date, mealType }).catch(err =>
-          console.error('Failed to record meal history:', err),
-        );
-      }
-    }
   }, [meals, weekStart, queryClient]);
 
   return { meals, setMeals, planLoaded, savePlan };

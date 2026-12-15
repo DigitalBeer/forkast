@@ -237,28 +237,23 @@ export async function login(
   await page.getByRole('button', { name: /log in/i }).click();
   
   // Wait for successful login
-  await page.waitForURL('**/meals/new', { timeout: 15000 });
+  await page.waitForURL(url => !url.pathname.includes('/login'), {
+    timeout: 15000,
+  });
 }
 
 /**
  * Logout helper
  */
 export async function logout(page: Page): Promise<void> {
-  // Open profile menu if it exists
-  const profileButton = page.getByRole('button', { name: /profile|account|menu/i });
-  if (await profileButton.isVisible()) {
-    await profileButton.click();
-  }
-  
-  // Click logout
-  const logoutButton = page.getByRole('button', { name: /log out|sign out/i }).or(
-    page.getByRole('link', { name: /log out|sign out/i })
-  );
-  
-  if (await logoutButton.isVisible()) {
-    await logoutButton.click();
-    await page.waitForURL('**/login', { timeout: 10000 });
-  }
+  const profileButton = page.getByTestId('profile-menu-button');
+  await expect(profileButton).toBeVisible({ timeout: 10000 });
+  await profileButton.click();
+
+  const logoutButton = page.getByTestId('logout-button');
+  await expect(logoutButton).toBeVisible({ timeout: 5000 });
+  await logoutButton.click();
+  await page.waitForURL('**/login', { timeout: 10000 });
 }
 
 /**
@@ -337,12 +332,16 @@ export async function fillFieldWithRetry(
 }
 
 /**
- * Open shopping list drawer
+ * Open full-page shopping list for the current week's meal plan
  */
 export async function openShoppingList(page: Page): Promise<void> {
-  await page.goto('/planner');
-  await page.getByRole('button', { name: 'Shopping List' }).click();
-  await expect(page.getByRole('dialog', { name: 'Shopping List' })).toBeVisible();
+  await page.goto('/plan');
+  await page.getByRole('link', { name: 'Full Plan' }).click();
+  await page.waitForURL(/\/meal-plans\/[^/]+$/, { timeout: 10000 });
+  await page.getByTestId('shopping-list-button').click();
+  await page.waitForURL(/\/meal-plans\/[^/]+\/shopping-list/, {
+    timeout: 10000,
+  });
 }
 
 /**

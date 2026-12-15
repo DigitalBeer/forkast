@@ -7,7 +7,7 @@ import {
   SupabaseAdapter,
 } from './adapters';
 import { createClient } from '@/lib/supabase/client';
-import type { MealFormInputs } from '@/components/meals/MealForm';
+import type { MealFormInputs } from '@/lib/validation/meal';
 
 vi.mock('@/lib/supabase/client', () => ({
   createClient: vi.fn(),

@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/supabase/require-user';
 import { logError } from '@/lib/logger';
 import { hasReachedMealLimit, MEAL_LIMIT_MESSAGE } from '@/lib/subscription';
-import { MEAL_TYPES } from '@/types/meal';
+import {
+  parseJsonBody,
+  recommendationAddSchema,
+  resolveRecommendationMealType,
+} from '@/lib/validation/api';
 
 /** Escape LIKE wildcards so a name is matched literally by ilike. */
 function escapeLike(value: string): string {
@@ -21,21 +25,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = (await req.json().catch(() => ({}))) as {
-      name?: unknown;
-      mealType?: unknown;
-    };
-    const name = typeof body.name === 'string' ? body.name.trim() : '';
-
-    if (!name) {
+    const parsed = await parseJsonBody(req, recommendationAddSchema);
+    if (!parsed.ok) {
       return NextResponse.json({ error: 'name is required' }, { status: 400 });
     }
 
-    const mealType =
-      typeof body.mealType === 'string' &&
-      (MEAL_TYPES as readonly string[]).includes(body.mealType)
-        ? body.mealType
-        : 'Dinner';
+    const { name } = parsed.data;
+    const mealType = resolveRecommendationMealType(parsed.data.mealType);
 
     const { data: existingMeal } = await supabase
       .from('meals')

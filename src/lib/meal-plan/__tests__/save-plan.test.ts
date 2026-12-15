@@ -71,4 +71,61 @@ describe('saveWeekPlan', () => {
     const result = await saveWeekPlan(fake.client as unknown as SupabaseClient, 'user-1', week, meals);
     expect(result).toEqual({ planId: 9, created: false });
   });
+
+  it('uses the transactional save_week_plan RPC when available', async () => {
+    const fake = createFakeSupabase(
+      {},
+      { save_week_plan: [{ data: [{ plan_id: 12, created: true }] }] },
+    );
+
+    const result = await saveWeekPlan(
+      fake.client as unknown as SupabaseClient,
+      'user-1',
+      week,
+      meals,
+      { recordHistory: true },
+    );
+
+    expect(result).toEqual({ planId: 12, created: true });
+    expect(fake.rpcCalls('save_week_plan')).toEqual([
+      [
+        {
+          p_start_date: week.startDate,
+          p_end_date: week.endDate,
+          p_planned_meals: meals,
+          p_record_history: true,
+        },
+      ],
+    ]);
+    expect(fake.calls('meal_plans', 'select')).toHaveLength(0);
+    expect(fake.calls('planned_meals', 'insert')).toHaveLength(0);
+  });
+
+  it('falls back to table queries when save_week_plan RPC is missing (PGRST202)', async () => {
+    const fake = createFakeSupabase(
+      {
+        meal_plans: [{ data: null }, { data: { id: 7 } }],
+        planned_meals: [{ data: [] }, { error: null }],
+      },
+      {
+        save_week_plan: [{ error: { code: 'PGRST202', message: 'not found' } }],
+      },
+    );
+
+    const result = await saveWeekPlan(fake.client as unknown as SupabaseClient, 'user-1', week, meals);
+    expect(result).toEqual({ planId: 7, created: true });
+    expect(fake.calls('planned_meals', 'insert')).toHaveLength(1);
+  });
+
+  it('rethrows real RPC errors without falling back to table queries', async () => {
+    const fake = createFakeSupabase(
+      {},
+      { save_week_plan: [{ error: { code: '42501', message: 'forbidden' } }] },
+    );
+
+    await expect(
+      saveWeekPlan(fake.client as unknown as SupabaseClient, 'user-1', week, meals),
+    ).rejects.toEqual({ code: '42501', message: 'forbidden' });
+    expect(fake.calls('meal_plans', 'select')).toHaveLength(0);
+  });
 });

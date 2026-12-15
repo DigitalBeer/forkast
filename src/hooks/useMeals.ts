@@ -1,56 +1,75 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useCallback } from "react";
+import { useRouter } from "next/navigation";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { addDays, format, startOfWeek } from "date-fns";
 import { useAuthStore } from "@/store/auth";
 import { type Meal } from "@/types/meal";
 import { getAllMeals } from "@/lib/data/meals";
+import { queryKeys } from "@/lib/query-keys";
 
 export function useMeals() {
-  const { user } = useAuthStore();
-  const [meals, setMeals] = useState<Meal[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const user = useAuthStore((s) => s.user);
+  const authLoading = useAuthStore((s) => s.loading);
 
-  const fetchMeals = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
+  const {
+    data: meals = [],
+    isLoading,
+    error: queryError,
+    refetch,
+  } = useQuery<Meal[]>({
+    queryKey: queryKeys.meals.all,
+    queryFn: async () => {
       const result = await getAllMeals(!!user);
-      if (result.success && result.data) {
-        setMeals(result.data);
-      } else {
-        throw new Error(result.error || 'Failed to load meals');
+      if (!result.success || !result.data) {
+        throw new Error(result.error || "Failed to load meals");
       }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to load meals";
-      console.error("useMeals: fetch failed.", message);
-      setError(message);
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
+      return result.data;
+    },
+    enabled: !authLoading,
+    staleTime: 5 * 60 * 1000,
+  });
 
-  useEffect(() => {
-    fetchMeals();
-  }, [fetchMeals]);
+  const setMeals = useCallback(
+    (updater: Meal[] | ((prev: Meal[]) => Meal[])) => {
+      queryClient.setQueryData<Meal[]>(queryKeys.meals.all, (prev) =>
+        typeof updater === "function" ? updater(prev ?? []) : updater,
+      );
+    },
+    [queryClient],
+  );
 
-  function addMealToPlan(meal: Meal) {
-    // Local-time Monday of the current week (not UTC, which can be a day off).
-    // On a Sunday the week is all but over, so plan into next week instead.
-    const now = new Date();
-    const monday = startOfWeek(now, { weekStartsOn: 1 });
-    const weekStart = format(now.getDay() === 0 ? addDays(monday, 7) : monday, 'yyyy-MM-dd');
-    sessionStorage.setItem('addMealToPlan', JSON.stringify(meal));
-    window.location.href = `/planner?start=${weekStart}&addMeal=1`;
-  }
+  const addMealToPlan = useCallback(
+    (meal: Meal) => {
+      // Local-time Monday of the current week (not UTC, which can be a day off).
+      // On a Sunday the week is all but over, so plan into next week instead.
+      const now = new Date();
+      const monday = startOfWeek(now, { weekStartsOn: 1 });
+      const weekStart = format(
+        now.getDay() === 0 ? addDays(monday, 7) : monday,
+        "yyyy-MM-dd",
+      );
+      sessionStorage.setItem("addMealToPlan", JSON.stringify(meal));
+      router.push(`/planner?start=${weekStart}&addMeal=1`);
+    },
+    [router],
+  );
+
+  const error = queryError
+    ? queryError instanceof Error
+      ? queryError.message
+      : "Failed to load meals"
+    : null;
 
   return {
     meals,
     setMeals,
     addMealToPlan,
-    loading,
+    loading: authLoading || isLoading,
     error,
-    refetch: fetchMeals,
+    refetch,
   };
 }

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { MealImage } from '@/components/meals/MealImage';
 import { Sparkles, X, Plus, RefreshCw, AlertCircle } from 'lucide-react';
+import { queryKeys } from '@/lib/query-keys';
 
 // Recommendations come from other users' meals. Only the meal name is
 // shared -- never their photos -- so every card shows the placeholder.
@@ -21,7 +22,7 @@ export function RecommendedMealsCard({ hideWhenEmpty = false }: { hideWhenEmpty?
     const [addingId, setAddingId] = useState<string | null>(null);
 
     const { data: recommendations, isLoading, error, refetch, isFetching } = useQuery<UserRecommendation[]>({
-        queryKey: ['user-recommendations'],
+        queryKey: queryKeys.recommendations.all,
         queryFn: async () => {
             const response = await fetch('/api/recommendations?limit=5');
             if (!response.ok) throw new Error('Failed to fetch recommendations');
@@ -55,7 +56,7 @@ export function RecommendedMealsCard({ hideWhenEmpty = false }: { hideWhenEmpty?
             return response.json();
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['user-recommendations'] });
+            queryClient.invalidateQueries({ queryKey: queryKeys.recommendations.all });
         },
     });
 
@@ -73,8 +74,9 @@ export function RecommendedMealsCard({ hideWhenEmpty = false }: { hideWhenEmpty?
             return response.json();
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['user-recommendations'] });
-            queryClient.invalidateQueries({ queryKey: ['user-meals'] });
+            queryClient.invalidateQueries({ queryKey: queryKeys.recommendations.all });
+            queryClient.invalidateQueries({ queryKey: queryKeys.meals.all });
+            queryClient.invalidateQueries({ queryKey: queryKeys.subscription.current });
         },
     });
 

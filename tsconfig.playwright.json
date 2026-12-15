@@ -1,11 +1,17 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "moduleResolution": "node16",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": false,
     "types": ["@playwright/test", "node"],
     "noEmit": true
   },
   "include": [
+    "playwright.config.ts",
     "e2e/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
   ]
 }

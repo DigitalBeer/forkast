@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/client";
-import type { MealFormInputs } from "@/components/meals/MealForm";
+import type { MealFormInputs } from "@/lib/validation/meal";
 import type { Meal } from "@/types/meal";
 import { MEAL_TYPES, parseIngredients } from "@/types/meal";
 import { z } from "zod";

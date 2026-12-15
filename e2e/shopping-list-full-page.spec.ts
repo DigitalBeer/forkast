@@ -100,16 +100,11 @@ test.describe('Shopping List UX Redesign (E2E)', () => {
     const haveItButton = page.getByRole('button', { name: 'Have it?' }).first();
     await expect(haveItButton).toBeVisible();
     
-    // Get initial counts (captured for potential future assertions)
-    const _needToBuyCount = await page.locator('text=/to buy/').textContent();
-    const _alreadyHaveCount = await page.locator('text=/have it/').textContent();
-    
     // Click "Have it?" button
     await haveItButton.click();
-    
+
     // Item should move to "Already Have" section
-    // Note: The exact assertion depends on the implementation
-    // This might need adjustment based on how the UI updates
+    await expect(page.getByTestId('toggle-have-it-section')).toBeVisible();
   });
 
   test('can expand/collapse "Already Have" section', async ({ page }) => {

@@ -4,6 +4,7 @@
  */
 
 import * as cheerio from 'cheerio';
+import { isHttpUrl } from '@/lib/utils';
 import type {
   ScrapedRecipe,
   SchemaOrgRecipe,
@@ -11,14 +12,19 @@ import type {
   SchemaOrgHowToSection,
 } from '@/lib/scraping/types';
 
+const MAX_JSON_LD_DEPTH = 16;
+
 /**
- * Attempts to parse schema.org Recipe data from HTML content
- * @param html - Raw HTML content of the page
+ * Attempts to parse schema.org Recipe data from HTML content or a preloaded Cheerio tree
+ * @param input - Raw HTML content or pre-parsed CheerioAPI
  * @param sourceUrl - Original URL of the recipe
  * @returns ScrapedRecipe if found, null otherwise
  */
-export function parseSchemaOrgRecipe(html: string, sourceUrl: string): ScrapedRecipe | null {
-  const $ = cheerio.load(html);
+export function parseSchemaOrgRecipe(
+  input: string | cheerio.CheerioAPI,
+  sourceUrl: string,
+): ScrapedRecipe | null {
+  const $ = typeof input === 'string' ? cheerio.load(input) : input;
   
   // Find all JSON-LD script tags
   const jsonLdScripts = $('script[type="application/ld+json"]');
@@ -47,8 +53,8 @@ export function parseSchemaOrgRecipe(html: string, sourceUrl: string): ScrapedRe
  * Recursively searches for Recipe type in JSON-LD data
  * Handles @graph arrays and nested structures
  */
-function findRecipeInJsonLd(data: unknown): SchemaOrgRecipe | null {
-  if (!data || typeof data !== 'object') {
+function findRecipeInJsonLd(data: unknown, depth = 0): SchemaOrgRecipe | null {
+  if (depth > MAX_JSON_LD_DEPTH || !data || typeof data !== 'object') {
     return null;
   }
   
@@ -69,7 +75,7 @@ function findRecipeInJsonLd(data: unknown): SchemaOrgRecipe | null {
   // Check if data is an array
   if (Array.isArray(data)) {
     for (const item of data) {
-      const recipe = findRecipeInJsonLd(item);
+      const recipe = findRecipeInJsonLd(item, depth + 1);
       if (recipe) return recipe;
     }
   }
@@ -148,8 +154,9 @@ function extractInstructions(
       } else if (isHowToSection(item)) {
         // Handle sections with nested steps
         if (item.name) steps.push(`**${item.name}**`);
-        if (item.itemListElement) {
+        if (Array.isArray(item.itemListElement)) {
           for (const step of item.itemListElement) {
+            if (!step || typeof step !== 'object') continue;
             const text = step.text || step.name;
             if (text) steps.push(text);
           }
@@ -177,31 +184,34 @@ function isHowToSection(obj: unknown): obj is SchemaOrgHowToSection {
  * Extracts image URL from various formats
  */
 function extractImageUrl(
-  image: string | { url?: string } | string[] | undefined
+  image: string | { url?: string } | Array<string | { url?: string }> | undefined
 ): string | undefined {
   if (!image) return undefined;
-  
+
+  let candidate: string | undefined;
+
   if (typeof image === 'string') {
-    return image;
+    candidate = image;
+  } else if (Array.isArray(image) && image.length > 0) {
+    const first = image[0];
+    if (typeof first === 'string') {
+      candidate = first;
+    } else if (first && typeof first === 'object' && typeof first.url === 'string') {
+      candidate = first.url;
+    }
+  } else if (typeof image === 'object' && 'url' in image && typeof image.url === 'string') {
+    candidate = image.url;
   }
-  
-  if (Array.isArray(image) && image.length > 0) {
-    return typeof image[0] === 'string' ? image[0] : undefined;
-  }
-  
-  if (typeof image === 'object' && 'url' in image) {
-    return image.url;
-  }
-  
-  return undefined;
+
+  return isHttpUrl(candidate) ? candidate : undefined;
 }
 
 /**
  * Converts ISO 8601 duration to human-readable format
  * e.g., "PT30M" -> "30 min", "PT1H30M" -> "1 hr 30 min"
  */
-function formatDuration(duration: string | undefined): string | undefined {
-  if (!duration) return undefined;
+function formatDuration(duration: unknown): string | undefined {
+  if (typeof duration !== 'string' || !duration) return undefined;
   
   const match = duration.match(/PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?/);
   if (!match) return duration;
