@@ -86,7 +86,7 @@ export default function DislikedIngredientsStep({ selected, onChange }: Disliked
           onFocus={() => setShowDropdown(true)}
           onKeyDown={handleKeyDown}
           placeholder="Type an ingredient and press Enter..."
-          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-green-500 focus:border-transparent"
+          className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
         />
         {showDropdown && suggestions.length > 0 && (
           <ul className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg overflow-hidden">
@@ -114,13 +114,13 @@ export default function DislikedIngredientsStep({ selected, onChange }: Disliked
           {selected.map((item) => (
             <span
               key={item}
-              className="inline-flex items-center gap-1 px-3 py-1 bg-green-100 text-green-800 text-sm rounded-full"
+              className="inline-flex items-center gap-1 px-3 py-1 bg-primary/10 text-primary text-sm rounded-full"
             >
               {item}
               <button
                 type="button"
                 onClick={() => remove(item)}
-                className="ml-1 hover:text-green-600 focus:outline-none"
+                className="ml-1 hover:text-primary focus:outline-none"
                 aria-label={`Remove ${item}`}
               >
                 <svg className="w-3 h-3" viewBox="0 0 12 12" fill="none">

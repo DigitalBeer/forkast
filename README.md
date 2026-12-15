@@ -1,52 +1,104 @@
 # Forkast
 
-Welcome to the Forkast project! This application is designed to help you discover recipes, create shopping lists, and plan your meals with ease.
+A family meal planner: keep a repertoire of meals, plan the week by drag and
+drop, and turn a plan into a shopping list.
 
-## Getting Started
+## Tech stack
 
-To get the development environment running, follow these steps:
+- **Frontend**: [Next.js 14](https://nextjs.org/) (App Router) with TypeScript
+- **Styling**: [Tailwind CSS](https://tailwindcss.com/) with [shadcn/ui](https://ui.shadcn.com/)
+- **State**: [Zustand](https://zustand-demo.pmnd.rs/) and TanStack Query
+- **Backend**: [Supabase](https://supabase.com/) (Auth, Postgres, Storage, Edge Functions)
+- **Payments**: Stripe (premium tier)
+- **Error tracking**: Sentry (optional)
 
-### 1. Install Dependencies
-
-First, install the project dependencies using npm:
+## Getting started
 
 ```bash
 npm install
 ```
 
-### 2. Set Up Environment Variables
+Copy the environment template and fill it in:
 
-This project requires a Supabase backend. You'll need to create a new Supabase project and connect it to this application.
+```bash
+cp .env.example .env.local
+```
 
-1.  **Create a Supabase Project**: If you don't have one already, go to [Supabase](https://supabase.com/) and create a new project.
-2.  **Get API Keys**: In your Supabase project dashboard, navigate to **Settings** > **API** to find your Project URL and `anon` public key.
-3.  **Create `.env.local` file**: Create a `.env.local` file in the root of the project by copying the example file:
+The variables that matter:
 
-    ```bash
-    cp .env.local.example .env.local
-    ```
+| Variable | Notes |
+|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Required. Supabase → Settings → API |
+| `SUPABASE_SERVICE_ROLE_KEY` | Server only (share links, Stripe webhook, scripts). `EDGE_SERVICE_ROLE_KEY` is a deprecated alias that is still read if this is unset |
+| `NEXT_PUBLIC_APP_URL` | Base URL used for share links and Stripe redirects |
+| `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET` | Only needed for the premium tier |
+| `NEXT_PUBLIC_SENTRY_DSN` | Optional. Leave blank to disable Sentry |
 
-4.  **Add Your Keys**: Open the `.env.local` file and add the keys you retrieved from your Supabase project:
-
-    ```
-    NEXT_PUBLIC_SUPABASE_URL="YOUR_SUPABASE_URL"
-    NEXT_PUBLIC_SUPABASE_ANON_KEY="YOUR_SUPABASE_ANON_KEY"
-    ```
-
-### 3. Run the Development Server
-
-Once your environment variables are set, you can start the development server:
+Then start the dev server:
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+and open <http://localhost:3000>.
 
-## Tech Stack
+## Database
 
-- **Frontend**: [Next.js](https://nextjs.org/) with TypeScript
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/) with [Shadcn/ui](https://ui.shadcn.com/)
-- **State Management**: [Zustand](https://zustand-demo.pmnd.rs/)
-- **Backend**: [Supabase](https://supabase.com/) (Auth, Database, Storage)
+Migrations live in `supabase/migrations`. Apply new ones to the linked
+project with:
 
+```bash
+npx supabase db push
+```
+
+The migrations folder has historically drifted from production (for example
+`meals.id` is a `uuid` in production while the early migrations say
+`bigint`), so a fresh `supabase db reset` is not guaranteed to reproduce the
+live schema. Capture a baseline with `npx supabase db pull` (needs Docker)
+before relying on a from-scratch rebuild.
+
+## Edge functions
+
+- `supabase/functions/get-meal-suggestions`: ranks the user's own meals for
+  the planner. Its ranking logic lives in `supabase/functions/_shared/suggestions.ts`
+  and is unit-tested by Vitest.
+- `supabase/functions/get-user-recommendations`: suggests meal names cooked
+  by users with similar repertoires (names only, never photos).
+
+Deploy a function with:
+
+```bash
+npx supabase functions deploy get-meal-suggestions
+```
+
+## Testing
+
+```bash
+npm test
+```
+
+```bash
+npm run lint
+```
+
+```bash
+npm run type-check
+```
+
+(CI runs `npm run typecheck`, an identical alias.)
+
+End-to-end tests use Playwright and read `TEST_USER_EMAIL` /
+`TEST_USER_PASSWORD` from `.env`:
+
+```bash
+npm run test:e2e
+```
+
+> **Warning:** the e2e tests sign in as a real user and create and delete
+> data. Point `.env` at a separate test Supabase project, not the one your
+> family uses.
+
+## Deployment
+
+See [DOCKER_DEPLOY.md](DOCKER_DEPLOY.md) for building the Docker image and
+running it on Unraid.

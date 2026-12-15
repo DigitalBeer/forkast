@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
+import { addDays, format, startOfWeek } from "date-fns";
 import { useAuthStore } from "@/store/auth";
 import { type Meal } from "@/types/meal";
-import { getAllMeals, deleteMeal } from "@/lib/data/meals";
+import { getAllMeals } from "@/lib/data/meals";
 
 export function useMeals() {
   const { user } = useAuthStore();
@@ -34,27 +35,12 @@ export function useMeals() {
     fetchMeals();
   }, [fetchMeals]);
 
-  const handleDeleteMeal = async (id: string) => {
-    try {
-      const result = await deleteMeal(id, !!user);
-      if (result.success) {
-        setMeals((prev) => prev.filter((m) => m.id !== id));
-      } else {
-        throw new Error(result.error || 'Failed to delete meal');
-      }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to delete meal";
-      setError(message);
-    }
-  };
-
   function addMealToPlan(meal: Meal) {
-    const today = new Date();
-    const day = today.getDay();
-    const mondayOffset = day === 0 ? -6 : 1 - day;
-    const monday = new Date(today);
-    monday.setDate(today.getDate() + mondayOffset);
-    const weekStart = monday.toISOString().split('T')[0];
+    // Local-time Monday of the current week (not UTC, which can be a day off).
+    // On a Sunday the week is all but over, so plan into next week instead.
+    const now = new Date();
+    const monday = startOfWeek(now, { weekStartsOn: 1 });
+    const weekStart = format(now.getDay() === 0 ? addDays(monday, 7) : monday, 'yyyy-MM-dd');
     sessionStorage.setItem('addMealToPlan', JSON.stringify(meal));
     window.location.href = `/planner?start=${weekStart}&addMeal=1`;
   }
@@ -63,7 +49,6 @@ export function useMeals() {
     meals,
     setMeals,
     addMealToPlan,
-    deleteMeal: handleDeleteMeal,
     loading,
     error,
     refetch: fetchMeals,

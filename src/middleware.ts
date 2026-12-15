@@ -54,8 +54,7 @@ export async function middleware(req: NextRequest) {
     '/',
     '/login',
     '/signup',
-    '/minimal',
-    '/debug',
+    '/pricing',
     '/reset-password',
     '/shared',
     '/auth/confirm',
@@ -71,6 +70,9 @@ export async function middleware(req: NextRequest) {
   if (!session && !isPublicRoute && !isApiRoute) {
     const redirectUrl = req.nextUrl.clone();
     redirectUrl.pathname = '/login';
+    redirectUrl.search = '';
+    // Come back here after logging in.
+    redirectUrl.searchParams.set('next', req.nextUrl.pathname + req.nextUrl.search);
     // Distinguish auth service errors from normal "no session" so the
     // client can clear stale localStorage state instead of looping.
     if (session === undefined) {

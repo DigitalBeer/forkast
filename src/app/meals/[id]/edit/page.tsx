@@ -8,55 +8,12 @@ import { getMeal, upsertMeal } from "@/lib/data/meals";
 import { toast } from "sonner";
 import { PaperPage } from "@/components/layout/PaperPage";
 
-import type { Meal } from "@/types/meal";
-
-type IngredientFormValue = {
-  name: string;
-  quantity: number;
-  unit: string;
-};
-
-function normalizeIngredients(value: unknown): IngredientFormValue[] {
-  if (!value) return [];
-
-  if (typeof value === 'string') {
-    try {
-      const parsed = JSON.parse(value) as unknown;
-      return normalizeIngredients(parsed);
-    } catch {
-      return [];
-    }
-  }
-
-  if (Array.isArray(value)) {
-    return value
-      .map((item) => {
-        if (!item || typeof item !== 'object') return null;
-        const obj = item as Record<string, unknown>;
-        const name = typeof obj.name === 'string' ? obj.name : '';
-        const unit = typeof obj.unit === 'string' ? obj.unit : '';
-        const rawQty = obj.quantity;
-        const qtyNumber =
-          typeof rawQty === 'number'
-            ? rawQty
-            : typeof rawQty === 'string'
-              ? Number.parseFloat(rawQty)
-              : NaN;
-        const quantity = Number.isFinite(qtyNumber) && qtyNumber > 0 ? qtyNumber : 1;
-
-        if (!name || !unit) return null;
-        return { name, quantity, unit } satisfies IngredientFormValue;
-      })
-      .filter((x): x is IngredientFormValue => x !== null);
-  }
-
-  return [];
-}
+import { parseIngredients, type Meal } from "@/types/meal";
 
 export default function EditMealPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
-  const { user } = useAuthStore();
+  const { user, loading: authLoading } = useAuthStore();
 
   const [meal, setMeal] = useState<Meal | null>(null);
   const [loading, setLoading] = useState(true);
@@ -64,24 +21,35 @@ export default function EditMealPage() {
 
   // Fetch existing meal
   useEffect(() => {
-    async function fetchMeal() {
-      if (!params?.id) return;
+    // Wait until AuthProvider knows whether we're signed in: before that,
+    // `user` is unknown and the lookup would go to the wrong store.
+    if (!params?.id || authLoading) return;
+    let cancelled = false;
+
+    async function fetchMeal(id: string) {
       setLoading(true);
+      setError(null);
       try {
-        const response = await getMeal(params.id, !!user);
+        const response = await getMeal(id, !!user);
+        if (cancelled) return;
         if (response.success && response.data) {
           setMeal(response.data as Meal);
         } else {
-          throw new Error(response.error || 'Failed to fetch meal data');
+          setMeal(null);
+          setError(response.success ? null : response.error || 'Failed to fetch meal data');
         }
-      } catch (err: unknown) {  
-        setError(err instanceof Error ? err.message : "Failed to load meal");
+      } catch (err: unknown) {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load meal");
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
-    fetchMeal();
-  }, [params?.id, user]);
+    fetchMeal(params.id);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [params?.id, user, authLoading]);
 
   async function handleSubmit(data: MealFormInputs) {
     if (!params?.id) return;
@@ -106,8 +74,9 @@ export default function EditMealPage() {
     meal_type: meal.meal_type,
     description: meal.description ?? "",
     tags: meal.tags ?? [],
-    ingredients: normalizeIngredients(meal.ingredients),
+    ingredients: parseIngredients(meal.ingredients),
     instructions: meal.instructions ?? "",
+    sourceUrl: meal.sourceUrl ?? "",
     image_url: meal.image_url ?? "",
   };
 

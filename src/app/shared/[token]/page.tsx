@@ -5,6 +5,13 @@ import { format, parseISO } from 'date-fns';
 import { Calendar } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
+import { parseIngredients } from '@/types/meal';
+
+const SLOTS = [
+  { key: 'breakfast', label: 'Breakfast' },
+  { key: 'lunch', label: 'Lunch' },
+  { key: 'dinner', label: 'Dinner' },
+] as const;
 
 interface SharedMeal {
   id: string;
@@ -89,10 +96,7 @@ export default function SharedMealPlanPage({
 
   // Get sorted dates for the week
   const sortedDates = Object.keys(meals).sort();
-  const weekRange =
-    sortedDates.length > 0
-      ? `${format(parseISO(sortedDates[0]), 'MMM d')} - ${format(parseISO(sortedDates[sortedDates.length - 1]), 'MMM d, yyyy')}`
-      : '';
+  const weekRange = `${format(parseISO(mealPlan.weekStartDate), 'MMM d')} - ${format(parseISO(mealPlan.weekEndDate), 'MMM d, yyyy')}`;
 
   // Calculate total meals
   let totalMeals = 0;
@@ -102,13 +106,6 @@ export default function SharedMealPlanPage({
     if (dayMeals?.lunch) totalMeals++;
     if (dayMeals?.dinner) totalMeals++;
   });
-
-  const formatIngredients = (ingredients: unknown): string => {
-    if (typeof ingredients === 'string') {
-      return ingredients;
-    }
-    return JSON.stringify(ingredients);
-  };
 
   const renderMealCard = (meal: SharedMeal, mealType: string) => (
     <div
@@ -127,7 +124,7 @@ export default function SharedMealPlanPage({
           {meal.tags.map(tag => (
             <span
               key={tag}
-              className="text-xs bg-blue-50 text-blue-700 px-2 py-1 rounded"
+              className="text-xs bg-primary/10 text-primary px-2 py-1 rounded"
             >
               {tag}
             </span>
@@ -142,9 +139,13 @@ export default function SharedMealPlanPage({
               <h5 className="text-sm font-medium text-gray-900 mb-1">
                 Ingredients
               </h5>
-              <div className="text-sm text-gray-600">
-                {formatIngredients(meal.ingredients)}
-              </div>
+              <ul className="text-sm text-gray-600 list-disc ml-5 space-y-0.5">
+                {parseIngredients(meal.ingredients).map((ing, idx) => (
+                  <li key={`${ing.name}-${idx}`}>
+                    {[ing.quantity, ing.unit, ing.name].filter(Boolean).join(' ')}
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
           {meal.instructions && (
@@ -168,7 +169,7 @@ export default function SharedMealPlanPage({
         {/* Header */}
         <div className="text-center mb-8">
           <div className="flex items-center justify-center gap-2 mb-2">
-            <Calendar className="w-6 h-6 text-blue-600" />
+            <Calendar className="w-6 h-6 text-primary" />
             <h1 className="text-2xl font-bold text-gray-900">
               Shared Meal Plan
             </h1>
@@ -193,8 +194,8 @@ export default function SharedMealPlanPage({
                 className="bg-white rounded-xl shadow-sm border border-gray-200 p-6"
               >
                 <div className="flex items-center gap-3 mb-4">
-                  <div className="p-2 bg-blue-100 rounded-lg">
-                    <Calendar className="w-4 h-4 text-blue-600" />
+                  <div className="p-2 bg-primary/10 rounded-lg">
+                    <Calendar className="w-4 h-4 text-primary" />
                   </div>
                   <div>
                     <h3 className="font-semibold text-gray-900">{dayName}</h3>
@@ -203,30 +204,23 @@ export default function SharedMealPlanPage({
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                  {dayMeals?.breakfast &&
-                    renderMealCard(dayMeals.breakfast, 'breakfast')}
-                  {dayMeals?.lunch && renderMealCard(dayMeals.lunch, 'lunch')}
-                  {dayMeals?.dinner &&
-                    renderMealCard(dayMeals.dinner, 'dinner')}
-
-                  {/* Empty state for missing meals */}
-                  {!dayMeals?.breakfast && (
-                    <div className="bg-gray-50 rounded-lg border-2 border-dashed border-gray-200 p-4 text-center">
-                      <p className="text-sm text-gray-400">
-                        No breakfast planned
-                      </p>
-                    </div>
-                  )}
-                  {!dayMeals?.lunch && (
-                    <div className="bg-gray-50 rounded-lg border-2 border-dashed border-gray-200 p-4 text-center">
-                      <p className="text-sm text-gray-400">No lunch planned</p>
-                    </div>
-                  )}
-                  {!dayMeals?.dinner && (
-                    <div className="bg-gray-50 rounded-lg border-2 border-dashed border-gray-200 p-4 text-center">
-                      <p className="text-sm text-gray-400">No dinner planned</p>
-                    </div>
-                  )}
+                  {SLOTS.map(({ key, label }) => {
+                    const meal = dayMeals?.[key];
+                    return (
+                      <div key={key}>
+                        <p className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1">
+                          {label}
+                        </p>
+                        {meal ? (
+                          renderMealCard(meal, key)
+                        ) : (
+                          <div className="bg-gray-50 rounded-lg border-2 border-dashed border-gray-200 p-4 text-center">
+                            <p className="text-sm text-gray-400">Nothing planned</p>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             );

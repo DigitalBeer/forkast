@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
 import { aggregateFromMeals, IngredientFormatError } from '@/lib/shopping/aggregate';
+import { logError } from '@/lib/logger';
 
 export async function GET(req: NextRequest) {
   const requestId = (globalThis.crypto as Crypto | undefined)?.randomUUID?.() ?? `req-${Date.now()}`;
@@ -17,21 +18,17 @@ export async function GET(req: NextRequest) {
     }
 
     const mealPlanIdNum = Number(mealPlanIdParam);
-    if (!Number.isFinite(mealPlanIdNum) || mealPlanIdNum <= 0) {
+    if (!Number.isInteger(mealPlanIdNum) || mealPlanIdNum <= 0) {
       return NextResponse.json(
-        { error: 'mealPlanId must be a positive number' },
+        { error: 'mealPlanId must be a positive integer' },
         { status: 400 }
       );
     }
 
-    const supabase = await createSupabaseServerClient();
-
-    // Auth
-    const { data: { session }, error: userError } = await supabase.auth.getSession();
-    if (userError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     // Ensure meal plan exists and belongs to user
     const { data: plan, error: planError } = await supabase
@@ -44,7 +41,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: 'Meal plan not found' }, { status: 404 });
     }
     if (planError) {
-      console.error(`[${requestId}] Error fetching meal plan:`, planError);
+      logError(`[${requestId}] Error fetching meal plan`, planError);
       return NextResponse.json({ error: 'Failed to fetch meal plan', requestId }, { status: 500 });
     }
 
@@ -59,7 +56,7 @@ export async function GET(req: NextRequest) {
       .eq('meal_plan_id', mealPlanIdNum);
 
     if (plannedError) {
-      console.error(`[${requestId}] Error fetching planned meals:`, plannedError);
+      logError(`[${requestId}] Error fetching planned meals`, plannedError);
       return NextResponse.json({ error: 'Failed to fetch planned meals', requestId }, { status: 500 });
     }
 
@@ -77,7 +74,7 @@ export async function GET(req: NextRequest) {
       .eq('user_id', user.id);
 
     if (mealsError) {
-      console.error(`[${requestId}] Error fetching meals:`, mealsError);
+      logError(`[${requestId}] Error fetching meals`, mealsError);
       return NextResponse.json({ error: 'Failed to fetch meals', requestId }, { status: 500 });
     }
 
@@ -86,9 +83,15 @@ export async function GET(req: NextRequest) {
     }
 
     try {
-      const items = aggregateFromMeals(
-        meals.map((m) => ({ id: m.id, name: m.name, ingredients: m.ingredients }))
-      );
+      // Preserve multiplicity: if a meal appears in multiple slots during the
+      // week, its ingredients must be counted once per planned occurrence.
+      const mealsById = new Map(meals.map((m) => [String(m.id), m]));
+      const plannedMealEntries = planned
+        .map((p) => mealsById.get(String(p.meal_id)))
+        .filter((m): m is NonNullable<typeof m> => Boolean(m))
+        .map((m) => ({ id: m.id, name: m.name, ingredients: m.ingredients }));
+
+      const items = aggregateFromMeals(plannedMealEntries);
 
       if (items.length === 0) {
         return NextResponse.json({ error: 'No ingredients found for this plan' }, { status: 404 });
@@ -101,14 +104,14 @@ export async function GET(req: NextRequest) {
       }, { status: 200 });
     } catch (err) {
       if (err instanceof IngredientFormatError) {
-        console.error(`[${requestId}] IngredientFormatError:`, err.message);
+        logError(`[${requestId}] IngredientFormatError`, err);
         return NextResponse.json({ error: 'Invalid ingredient data format', details: err.message }, { status: 422 });
       }
-      console.error(`[${requestId}] Unexpected aggregation error:`, err);
+      logError(`[${requestId}] Unexpected aggregation error`, err);
       return NextResponse.json({ error: 'Failed to aggregate ingredients', requestId }, { status: 500 });
     }
   } catch (error) {
-    console.error(`[${requestId}] Unexpected error in /api/shopping-list:`, error);
+    logError(`[${requestId}] Unexpected error in /api/shopping-list`, error);
     return NextResponse.json({ error: 'Internal Server Error', requestId }, { status: 500 });
   }
 }

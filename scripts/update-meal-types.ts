@@ -6,16 +6,19 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import { resolve } from 'path';
+import { assertSafeTarget, findUserByEmail, getPositionalArg } from './lib/guard';
 
 config({ path: resolve(process.cwd(), '.env.local') });
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.EDGE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.EDGE_SERVICE_ROLE_KEY;
 
 if (!supabaseUrl || !supabaseKey) {
   console.error('Missing Supabase credentials');
   process.exit(1);
 }
+
+assertSafeTarget(supabaseUrl);
 
 const supabase = createClient(supabaseUrl, supabaseKey);
 
@@ -54,11 +57,24 @@ const mealTypeMap: Record<string, string> = {
 };
 
 async function updateMealTypes() {
-  console.log('Fetching meals without meal_type...');
+  const userEmail = getPositionalArg();
+  if (!userEmail) {
+    console.error('Usage: npm run update:meal-types -- <user-email> [--confirm-prod]');
+    process.exit(1);
+  }
+
+  const user = await findUserByEmail(supabase, userEmail);
+  if (!user) {
+    console.error(`User not found: ${userEmail}`);
+    process.exit(1);
+  }
+
+  console.log(`Fetching meals without meal_type for ${user.email}...`);
 
   const { data: meals, error } = await supabase
     .from('meals')
     .select('id, name, meal_type')
+    .eq('user_id', user.id)
     .is('meal_type', null);
 
   if (error) {
@@ -83,7 +99,8 @@ async function updateMealTypes() {
       const { error: updateError } = await supabase
         .from('meals')
         .update({ meal_type: mealType })
-        .eq('id', meal.id);
+        .eq('id', meal.id)
+        .eq('user_id', user.id);
 
       if (updateError) {
         console.error(`Error updating meal ${meal.name}:`, updateError);

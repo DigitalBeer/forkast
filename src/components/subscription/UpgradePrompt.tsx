@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Crown } from 'lucide-react';
+import { PREMIUM_FEATURES } from '@/lib/subscription';
 
 interface UpgradePromptProps {
   mealCount: number;
@@ -37,7 +38,7 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
             </p>
             <Link
               href="/pricing"
-              className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors text-sm font-medium"
+              className="inline-flex items-center px-4 py-2 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors text-sm font-medium"
             >
               <Crown className="w-4 h-4 mr-2" />
               Upgrade to Premium
@@ -60,43 +61,37 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
               Meal Limit Reached
             </h2>
             <p className="text-gray-600">
-              You&apos;ve reached the free tier limit of {mealLimit} meals. Upgrade to Premium for unlimited meals and advanced features!
+              You&apos;ve reached the free tier limit of {mealLimit} meals. Upgrade to Premium for unlimited meals and web recipe import.
             </p>
           </div>
 
           <div className="space-y-3 mb-6">
-            <div className="flex items-center gap-3">
-              <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                </svg>
+            {PREMIUM_FEATURES.map(feature => (
+              <div key={feature} className="flex items-center gap-3">
+                <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
+                  <svg className="w-4 h-4 text-primary" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                </div>
+                <span className="text-sm text-gray-700">{feature}</span>
               </div>
-              <span className="text-sm text-gray-700">Unlimited meals</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                </svg>
-              </div>
-              <span className="text-sm text-gray-700">Multiple meal plans</span>
-            </div>
-            <div className="flex items-center gap-3">
-              <div className="w-6 h-6 bg-green-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <svg className="w-4 h-4 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-                </svg>
-              </div>
-              <span className="text-sm text-gray-700">Advanced analytics</span>
-            </div>
+            ))}
           </div>
 
-          <Link
-            href="/pricing"
-            className="block w-full text-center py-3 px-6 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-semibold"
-          >
-            View Pricing
-          </Link>
+          <div className="space-y-2">
+            <Link
+              href="/pricing"
+              className="block w-full text-center py-3 px-6 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-semibold"
+            >
+              View Pricing
+            </Link>
+            <Link
+              href="/meals"
+              className="block w-full text-center py-2.5 px-6 text-sm text-gray-600 hover:text-gray-900 rounded-lg hover:bg-gray-100 transition-colors font-medium"
+            >
+              Back to Meals
+            </Link>
+          </div>
         </div>
       </div>
     );
@@ -110,11 +105,11 @@ export function UpgradePrompt({ mealCount, mealLimit, variant = 'banner' }: Upgr
           Unlock Unlimited Meals
         </h3>
         <p className="text-gray-600 mb-4">
-          Upgrade to Premium for unlimited meals and advanced features
+          Upgrade to Premium for unlimited meals and web recipe import
         </p>
         <Link
           href="/pricing"
-          className="inline-flex items-center px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors font-medium"
+          className="inline-flex items-center px-6 py-3 bg-primary text-white rounded-lg hover:bg-primary/90 transition-colors font-medium"
         >
           <Crown className="w-5 h-5 mr-2" />
           Upgrade Now

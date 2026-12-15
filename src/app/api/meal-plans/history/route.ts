@@ -1,19 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const { searchParams } = new URL(req.url);
 
@@ -35,7 +31,7 @@ export async function GET(req: NextRequest) {
       .range(offset, offset + limit - 1);
 
     if (plansError) {
-      console.error('Error fetching meal plan history:', plansError);
+      logError('Error fetching meal plan history', plansError);
       return NextResponse.json({ error: 'Failed to fetch meal plan history' }, { status: 500 });
     }
 
@@ -60,7 +56,7 @@ export async function GET(req: NextRequest) {
         .in('meal_plan_id', planIds);
 
       if (mealsError) {
-        console.error('Error fetching planned meals for history summary:', mealsError);
+        logError('Error fetching planned meals for history summary', mealsError);
         return NextResponse.json({ error: 'Failed to fetch meal plan history' }, { status: 500 });
       }
 
@@ -114,7 +110,7 @@ export async function GET(req: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error('Error in GET /api/meal-plans/history:', error);
+    logError('Error in GET /api/meal-plans/history', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

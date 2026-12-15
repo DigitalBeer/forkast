@@ -1,27 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
+import { parseIngredients } from '@/types/meal';
 
 export async function GET(
   _req: NextRequest,
   { params }: { params: { id: string } }
 ) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const { id } = params;
-    const planId = Number.parseInt(id, 10);
+    const planId = Number(id);
 
-    if (!Number.isFinite(planId)) {
+    if (!Number.isInteger(planId) || planId <= 0) {
       return NextResponse.json({ error: 'Invalid meal plan id' }, { status: 400 });
     }
 
@@ -37,7 +32,7 @@ export async function GET(
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
       }
 
-      console.error('Error fetching meal plan:', planError);
+      logError('Error fetching meal plan', planError);
       return NextResponse.json({ error: 'Failed to fetch meal plan' }, { status: 500 });
     }
 
@@ -58,7 +53,7 @@ export async function GET(
       .eq('meal_plan_id', planId);
 
     if (mealsError) {
-      console.error('Error fetching planned meals:', mealsError);
+      logError('Error fetching planned meals', mealsError);
       return NextResponse.json({ error: 'Failed to fetch planned meals' }, { status: 500 });
     }
 
@@ -72,33 +67,26 @@ export async function GET(
     > = {};
 
     for (const pm of plannedMeals || []) {
+      const meal = pm.meals as {
+        id: string | number;
+        name: string;
+        meal_type: string;
+        image_url?: string;
+        ingredients?: unknown;
+      } | null;
+      if (!meal) continue;
+
       const date = pm.planned_for_date as string;
       if (!meals[date]) {
         meals[date] = {};
       }
 
-      const meal = pm.meals as { id: number; name: string; meal_type: string; image_url?: string; ingredients?: unknown };
-      
-      // Parse ingredients if they're stored as a string
-      let parsedIngredients: unknown[] = [];
-      if (meal.ingredients) {
-        if (typeof meal.ingredients === 'string') {
-          try {
-            parsedIngredients = JSON.parse(meal.ingredients);
-          } catch {
-            parsedIngredients = [];
-          }
-        } else if (Array.isArray(meal.ingredients)) {
-          parsedIngredients = meal.ingredients;
-        }
-      }
-      
       meals[date][pm.meal_type as 'breakfast' | 'lunch' | 'dinner'] = {
-        id: meal.id.toString(),
+        id: String(meal.id),
         name: meal.name,
         type: meal.meal_type,
         thumbnail: meal.image_url,
-        ingredients: parsedIngredients,
+        ingredients: parseIngredients(meal.ingredients),
       };
     }
 
@@ -113,7 +101,7 @@ export async function GET(
       { status: 200 }
     );
   } catch (error) {
-    console.error('Error in GET /api/meal-plans/[id]:', error);
+    logError('Error in GET /api/meal-plans/[id]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
@@ -123,22 +111,15 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const { id } = params;
-    const planId = Number.parseInt(id, 10);
+    const planId = Number(id);
 
-    if (!Number.isFinite(planId)) {
+    if (!Number.isInteger(planId) || planId <= 0) {
       return NextResponse.json({ error: 'Invalid meal plan id' }, { status: 400 });
     }
 
@@ -151,7 +132,7 @@ export async function DELETE(
       .maybeSingle();
 
     if (error) {
-      console.error('Error deleting meal plan:', error);
+      logError('Error deleting meal plan', error);
       return NextResponse.json({ error: 'Failed to delete meal plan' }, { status: 500 });
     }
 
@@ -161,7 +142,7 @@ export async function DELETE(
 
     return new NextResponse(null, { status: 204 });
   } catch (error) {
-    console.error('Error in DELETE /api/meal-plans/[id]:', error);
+    logError('Error in DELETE /api/meal-plans/[id]', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

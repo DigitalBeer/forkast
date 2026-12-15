@@ -39,9 +39,9 @@ describe('DietaryPreferencesStep', () => {
     render(
       <DietaryPreferencesStep selected={['vegan']} onChange={vi.fn()} />
     );
-    // The vegan card should have a green border class
+    // The vegan card is highlighted in the brand colour
     const veganCard = screen.getByText('Vegan').closest('button');
-    expect(veganCard?.className).toContain('border-green-500');
+    expect(veganCard?.className).toContain('border-primary');
   });
 });
 
@@ -148,7 +148,7 @@ describe('MealTypeStep', () => {
     );
   });
 
-  it('applies green styling to selected pills', () => {
+  it('highlights selected pills', () => {
     render(
       <MealTypeStep
         selected={{ breakfast: ['continental'], lunch: [], dinner: [] }}
@@ -156,7 +156,7 @@ describe('MealTypeStep', () => {
       />
     );
     const pill = screen.getByText('Continental');
-    expect(pill.className).toContain('bg-green-600');
+    expect(pill.className).toContain('bg-primary');
   });
 });
 
@@ -181,7 +181,7 @@ describe('OnboardingComplete', () => {
 
   it('shows fallback message when both counts are 0', () => {
     render(<OnboardingComplete onDone={vi.fn()} dietaryCount={0} ingredientCount={0} />);
-    expect(screen.getByText(/update preferences anytime/i)).toBeInTheDocument();
+    expect(screen.getByText(/update preferences any time/i)).toBeInTheDocument();
   });
 
   it('calls onDone when button is clicked', async () => {
@@ -252,7 +252,7 @@ describe('OnboardingWizard', () => {
     });
   });
 
-  it('calls onSkip and PUT with onboardingCompleted=false when Skip is clicked', async () => {
+  it('Skip saves what was picked, marks onboarding done and calls onSkip', async () => {
     const onSkip = vi.fn();
     render(<OnboardingWizard onComplete={vi.fn()} onSkip={onSkip} />);
     await userEvent.click(screen.getByText('Skip for now'));
@@ -261,10 +261,41 @@ describe('OnboardingWizard', () => {
       expect(global.fetch).toHaveBeenCalledWith(
         '/api/profile/preferences',
         expect.objectContaining({
-          body: expect.stringContaining('"onboardingCompleted":false'),
+          method: 'PUT',
+          body: expect.stringContaining('"onboardingCompleted":true'),
         })
       );
       expect(onSkip).toHaveBeenCalled();
+    });
+  });
+
+  it('does not claim success when saving fails', async () => {
+    global.fetch = vi.fn().mockImplementation((_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === 'PUT'
+          ? { ok: false, json: async () => ({}) }
+          : { ok: true, json: async () => ({}) },
+      ),
+    );
+    render(<OnboardingWizard onComplete={vi.fn()} onSkip={vi.fn()} />);
+    await userEvent.click(screen.getByText('Next'));
+    await userEvent.click(screen.getByText('Next'));
+    await userEvent.click(screen.getByText('Finish'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/could not save your preferences/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/you're all set/i)).not.toBeInTheDocument();
+  });
+
+  it('starts from the preferences already saved', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ dietaryPreferences: ['Vegetarian'], dislikedIngredients: [], mealTypePreferences: {} }),
+    });
+    render(<OnboardingWizard onComplete={vi.fn()} onSkip={vi.fn()} />);
+    await waitFor(() => {
+      expect(screen.getByText('Vegetarian').closest('button')?.className).toContain('border-primary');
     });
   });
 

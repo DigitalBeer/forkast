@@ -111,4 +111,10 @@ yarn.lock
 # Exclude all contents of a directory but keep the directory structure
 build/*
 .pi-orchestrator/
-.pi/npm/
+.pi/
+
+# Stray file created by `> nul` redirects on Windows shells
+nul
+
+# Local Supabase stack for manual testing (schema snapshot, test user)
+.local-supabase/

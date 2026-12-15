@@ -9,24 +9,26 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import { resolve } from 'path';
+import { assertSafeTarget, findUserByEmail, getPositionalArg } from './lib/guard';
 
 // Load environment variables from .env.local
 config({ path: resolve(process.cwd(), '.env.local') });
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-// Try both EDGE_SERVICE_ROLE_KEY and SUPABASE_SERVICE_ROLE_KEY for compatibility
-const supabaseKey = process.env.EDGE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.EDGE_SERVICE_ROLE_KEY;
 
 console.log('Environment check:');
 console.log('- NEXT_PUBLIC_SUPABASE_URL:', supabaseUrl ? '✓ Set' : '✗ Missing');
-console.log('- EDGE_SERVICE_ROLE_KEY:', process.env.EDGE_SERVICE_ROLE_KEY ? '✓ Set' : '✗ Missing');
 console.log('- SUPABASE_SERVICE_ROLE_KEY:', process.env.SUPABASE_SERVICE_ROLE_KEY ? '✓ Set' : '✗ Missing');
+console.log('- EDGE_SERVICE_ROLE_KEY:', process.env.EDGE_SERVICE_ROLE_KEY ? '✓ Set' : '✗ Missing');
 
 if (!supabaseUrl || !supabaseKey) {
   console.error('\n❌ Missing Supabase credentials');
-  console.error('Please ensure NEXT_PUBLIC_SUPABASE_URL and EDGE_SERVICE_ROLE_KEY are set in .env.local');
+  console.error('Please ensure NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are set in .env.local');
   process.exit(1);
 }
+
+assertSafeTarget(supabaseUrl);
 
 const supabase = createClient(supabaseUrl, supabaseKey);
 
@@ -215,11 +217,28 @@ const testMeals = [
   },
 ];
 
+function inferMealType(tags: string[]): 'Breakfast' | 'Lunch' | 'Dinner' {
+  if (tags.includes('Breakfast')) return 'Breakfast';
+  if (tags.includes('Lunch')) return 'Lunch';
+  return 'Dinner';
+}
+
+function toStructuredIngredients(csv: string): Array<{ name: string }> {
+  return csv
+    .split(',')
+    .map(part => part.trim())
+    .filter(Boolean)
+    .map(name => ({ name }));
+}
+
 async function seedMeals(userId: string) {
   console.log(`Seeding ${testMeals.length} test meals for user ${userId}...`);
 
+  // Store ingredients as a structured jsonb array (never plain text).
   const mealsToInsert = testMeals.map(meal => ({
     ...meal,
+    meal_type: inferMealType(meal.tags),
+    ingredients: toStructuredIngredients(meal.ingredients),
     user_id: userId,
   }));
 
@@ -239,22 +258,14 @@ async function seedMeals(userId: string) {
 
 // Main execution
 async function main() {
-  const userEmail = process.argv[2];
+  const userEmail = getPositionalArg();
 
   if (!userEmail) {
-    console.error('Usage: npx tsx scripts/seed-test-meals.ts <user-email>');
+    console.error('Usage: npx tsx scripts/seed-test-meals.ts <user-email> [--confirm-prod]');
     process.exit(1);
   }
 
-  // Get user ID from email
-  const { data: userData, error: userError } = await supabase.auth.admin.listUsers();
-
-  if (userError) {
-    console.error('Error fetching users:', userError);
-    process.exit(1);
-  }
-
-  const user = userData.users.find(u => u.email === userEmail);
+  const user = await findUserByEmail(supabase, userEmail);
 
   if (!user) {
     console.error(`User not found: ${userEmail}`);

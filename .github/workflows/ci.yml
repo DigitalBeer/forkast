@@ -6,14 +6,17 @@ on:
   push:
     branches: [main]
 
+# Least privilege by default; only the publish job can push to GHCR.
 permissions:
   contents: read
-  packages: write
 
 jobs:
   quality:
     name: Quality gate
-    uses: DigitalBeer/ci-templates/.github/workflows/node-ci.yml@master
+    # Pinned to a commit so a change to ci-templates can't silently change
+    # (or compromise) this pipeline. Bump deliberately. (node-ci runs
+    # `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.)
+    uses: DigitalBeer/ci-templates/.github/workflows/node-ci.yml@5b644ca5974fe482786418c5d6e8d220ccf348a6
     with:
       node-version: '20'
       package-manager: npm
@@ -24,7 +27,10 @@ jobs:
     name: Publish image
     needs: quality
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    uses: DigitalBeer/ci-templates/.github/workflows/docker-publish.yml@master
+    permissions:
+      contents: read
+      packages: write
+    uses: DigitalBeer/ci-templates/.github/workflows/docker-publish.yml@5b644ca5974fe482786418c5d6e8d220ccf348a6
     with:
       image-name: forkast # -> ghcr.io/digitalbeer/forkast
       dockerfile: Dockerfile

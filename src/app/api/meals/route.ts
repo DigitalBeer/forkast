@@ -1,22 +1,47 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { FREE_TIER_MEAL_LIMIT } from '@/lib/subscription';
-import { toDbMealId } from '@/lib/utils';
+import { requireUser } from '@/lib/supabase/require-user';
+import { hasReachedMealLimit, MEAL_LIMIT_MESSAGE } from '@/lib/subscription';
+import { isHttpUrl, isValidMealId } from '@/lib/utils';
 import { logError } from '@/lib/logger';
+import { MEAL_TYPES, parseIngredients, type MealType } from '@/types/meal';
+
+export const dynamic = 'force-dynamic';
+
+/** Convert a `meals` row into the shape the client expects. */
+function toApiMeal(row: Record<string, unknown>) {
+  const { source_url, ...rest } = row;
+  return {
+    ...rest,
+    id: String(row.id),
+    tags: Array.isArray(row.tags) ? row.tags : [],
+    ingredients: parseIngredients(row.ingredients),
+    sourceUrl: typeof source_url === 'string' ? source_url : undefined,
+  };
+}
+
+function parseMealType(value: unknown): MealType | undefined {
+  return typeof value === 'string' && (MEAL_TYPES as readonly string[]).includes(value)
+    ? (value as MealType)
+    : undefined;
+}
+
+function parseTags(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((t): t is string => typeof t === 'string')
+    : [];
+}
+
+/** Only http(s) URLs are stored, so they are safe to render as links/images. */
+function parseHttpUrl(value: unknown): string | null {
+  return isHttpUrl(value) ? value : null;
+}
 
 export async function GET() {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const { data: meals, error } = await supabase
       .from('meals')
@@ -32,20 +57,7 @@ export async function GET() {
       );
     }
 
-    const normalized = (meals || []).map(m => {
-      const mapped = {
-        ...m,
-        id: m.id?.toString?.() ?? String(m.id),
-        tags: (m as { tags?: string[] | null }).tags ?? [],
-        sourceUrl: (m as { source_url?: string | null }).source_url ?? undefined,
-      } as Record<string, unknown>;
-
-      delete (mapped as { source_url?: unknown }).source_url;
-
-      return mapped;
-    });
-
-    return NextResponse.json(normalized, { status: 200 });
+    return NextResponse.json((meals || []).map(toApiMeal), { status: 200 });
   } catch (error) {
     logError('GET /api/meals', error);
     return NextResponse.json(
@@ -57,50 +69,63 @@ export async function GET() {
 
 export async function PATCH(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const body = (await req.json()) as Record<string, unknown>;
 
-    const id = typeof body.id === 'string' ? body.id : undefined;
-    if (!id) {
+    if (!body.id) {
       return NextResponse.json(
         { error: 'Meal ID is required' },
         { status: 400 },
       );
     }
+    if (!isValidMealId(body.id)) {
+      return NextResponse.json({ error: 'Invalid meal ID' }, { status: 400 });
+    }
 
-    // Build partial update payload — only fields present in body
+    // Partial update -- only fields present in the body, each type-checked.
     const updates: Record<string, unknown> = {};
 
-    if (body.name !== undefined) updates.name = body.name;
-    if (body.description !== undefined) updates.description = body.description;
-    if (body.meal_type !== undefined) updates.meal_type = body.meal_type;
-    if (body.tags !== undefined) updates.tags = body.tags;
-    if (body.sourceUrl !== undefined) updates.source_url = body.sourceUrl;
-    if (body.image_url !== undefined) updates.image_url = body.image_url;
+    if (body.name !== undefined) {
+      if (typeof body.name !== 'string' || !body.name.trim()) {
+        return NextResponse.json({ error: 'Name is required' }, { status: 400 });
+      }
+      updates.name = body.name;
+    }
+    if (body.description !== undefined) {
+      updates.description =
+        typeof body.description === 'string' ? body.description : null;
+    }
+    if (body.meal_type !== undefined) {
+      const mealType = parseMealType(body.meal_type);
+      if (!mealType) {
+        return NextResponse.json({ error: 'Invalid meal type' }, { status: 400 });
+      }
+      updates.meal_type = mealType;
+    }
+    if (body.tags !== undefined) updates.tags = parseTags(body.tags);
+    if (body.sourceUrl !== undefined) {
+      updates.source_url = parseHttpUrl(body.sourceUrl);
+    }
+    if (body.image_url !== undefined) {
+      updates.image_url = parseHttpUrl(body.image_url);
+    }
 
     const { data: meal, error: updateError } = await supabase
       .from('meals')
       .update(updates)
-      .eq('id', id)
+      .eq('id', body.id)
       .eq('user_id', user.id)
       .select('*')
-      .single();
+      .maybeSingle();
 
     if (updateError) {
       logError('PATCH /api/meals', updateError);
       return NextResponse.json(
-        { error: updateError.message || 'Failed to update meal' },
+        { error: 'Failed to update meal' },
         { status: 500 },
       );
     }
@@ -109,159 +134,105 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
     }
 
-    const record = meal as Record<string, unknown>;
-    return NextResponse.json(
-      {
-        ...record,
-        id:
-          (record as { id?: unknown }).id?.toString?.() ??
-          String((record as { id?: unknown }).id),
-        tags: (record as { tags?: string[] | null }).tags ?? [],
-        sourceUrl:
-          (record as { source_url?: string | null }).source_url ?? undefined,
-      },
-      { status: 200 },
-    );
+    return NextResponse.json(toApiMeal(meal), { status: 200 });
   } catch (error) {
     logError('PATCH /api/meals', error);
     return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : 'Internal server error',
-      },
+      { error: 'Internal server error' },
       { status: 500 },
     );
   }
 }
 
+/**
+ * Create a meal (no `id`) or replace an existing one the caller owns (`id`).
+ * Creating counts against the free-tier cap; editing does not.
+ */
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const body = (await req.json()) as Record<string, unknown>;
 
-    const id = typeof body.id === 'string' ? body.id : undefined;
+    const id = body.id;
+    if (id !== undefined && id !== null && id !== '' && !isValidMealId(id)) {
+      return NextResponse.json({ error: 'Invalid meal ID' }, { status: 400 });
+    }
+
     const name = typeof body.name === 'string' ? body.name : '';
-    const description =
-      typeof body.description === 'string' ? body.description : undefined;
-
-    const mealTypeRaw = body.meal_type;
-    const meal_type =
-      typeof mealTypeRaw === 'string' && mealTypeRaw ? mealTypeRaw : 'Dinner';
-
-    const tags = Array.isArray(body.tags)
-      ? (body.tags.filter(t => typeof t === 'string') as string[])
-      : [];
-
-    const ingredientsRaw = body.ingredients;
-    const ingredients = Array.isArray(ingredientsRaw)
-      ? JSON.stringify(ingredientsRaw)
-      : typeof ingredientsRaw === 'string'
-        ? ingredientsRaw
-        : JSON.stringify([]);
-
-    const instructions =
-      typeof body.instructions === 'string' ? body.instructions : undefined;
-
-    const sourceUrlRaw = body.sourceUrl;
-    const source_url =
-      typeof sourceUrlRaw === 'string' ? sourceUrlRaw : undefined;
-
-    const image_url =
-      body.image_url === null
-        ? null
-        : typeof body.image_url === 'string'
-          ? (body.image_url as string)
-          : undefined;
-
     if (!name.trim()) {
       return NextResponse.json({ error: 'Name is required' }, { status: 400 });
     }
 
-    // Enforce the free-tier meal cap server-side when creating a new meal.
-    // (Editing an existing meal does not count against the cap.)
-    if (!id) {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('subscription_status')
-        .eq('id', user.id)
-        .single();
-
-      const isPremium = profile?.subscription_status === 'premium';
-
-      if (!isPremium) {
-        const { count } = await supabase
-          .from('meals')
-          .select('*', { count: 'exact', head: true })
-          .eq('user_id', user.id);
-
-        if ((count || 0) >= FREE_TIER_MEAL_LIMIT) {
-          return NextResponse.json(
-            {
-              error: `Free plan is limited to ${FREE_TIER_MEAL_LIMIT} meals. Upgrade to premium to add more.`,
-              code: 'MEAL_LIMIT_REACHED',
-            },
-            { status: 403 },
-          );
-        }
-      }
-    }
-
-    const payload: Record<string, unknown> = {
-      id: id ? toDbMealId(id) : undefined,
-      user_id: user.id,
+    const fields = {
       name,
-      meal_type,
-      description,
-      ingredients,
-      instructions,
-      image_url,
-      tags,
-      source_url,
+      meal_type: parseMealType(body.meal_type) ?? 'Dinner',
+      description:
+        typeof body.description === 'string' ? body.description : null,
+      ingredients: parseIngredients(body.ingredients),
+      instructions:
+        typeof body.instructions === 'string' ? body.instructions : null,
+      tags: parseTags(body.tags),
+      source_url: parseHttpUrl(body.sourceUrl),
+      ...(body.image_url !== undefined
+        ? { image_url: parseHttpUrl(body.image_url) }
+        : {}),
     };
 
-    const { data: meal, error: upsertError } = await supabase
+    if (isValidMealId(id)) {
+      // Edit: only ever touches a row the caller already owns. A made-up id
+      // is a 404, never a silent insert that bypasses the meal cap.
+      const { data: meal, error: updateError } = await supabase
+        .from('meals')
+        .update(fields)
+        .eq('id', id)
+        .eq('user_id', user.id)
+        .select('*')
+        .maybeSingle();
+
+      if (updateError) {
+        logError('POST /api/meals (update)', updateError);
+        return NextResponse.json(
+          { error: 'Failed to save meal' },
+          { status: 500 },
+        );
+      }
+      if (!meal) {
+        return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
+      }
+      return NextResponse.json(toApiMeal(meal), { status: 200 });
+    }
+
+    // Create: enforce the free-tier meal cap server-side.
+    if (await hasReachedMealLimit(supabase, user.id)) {
+      return NextResponse.json(
+        { error: MEAL_LIMIT_MESSAGE, code: 'MEAL_LIMIT_REACHED' },
+        { status: 403 },
+      );
+    }
+
+    const { data: meal, error: insertError } = await supabase
       .from('meals')
-      .upsert(payload)
+      .insert({ ...fields, user_id: user.id })
       .select('*')
       .single();
 
-    if (upsertError) {
-      logError('POST /api/meals', upsertError);
+    if (insertError) {
+      logError('POST /api/meals (insert)', insertError);
       return NextResponse.json(
-        { error: upsertError.message || 'Failed to save meal' },
+        { error: 'Failed to save meal' },
         { status: 500 },
       );
     }
 
-    const record = meal as Record<string, unknown>;
-    return NextResponse.json(
-      {
-        ...record,
-        id:
-          (record as { id?: unknown }).id?.toString?.() ??
-          String((record as { id?: unknown }).id),
-        tags: (record as { tags?: string[] | null }).tags ?? [],
-        sourceUrl:
-          (record as { source_url?: string | null }).source_url ?? undefined,
-      },
-      { status: 200 },
-    );
+    return NextResponse.json(toApiMeal(meal), { status: 200 });
   } catch (error) {
     logError('POST /api/meals', error);
     return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : 'Internal server error',
-      },
+      { error: 'Internal server error' },
       { status: 500 },
     );
   }

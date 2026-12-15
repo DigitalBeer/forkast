@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import LoginForm from "@/components/auth/LoginForm";
 
 export const metadata = {
@@ -12,16 +13,19 @@ export default function LoginPage() {
           <h1 className="text-2xl font-bold">Welcome Back</h1>
           <p className="text-gray-600 mt-2">Log in to your account</p>
         </div>
-        <LoginForm />
+        {/* LoginForm reads ?next=, which needs a Suspense boundary. */}
+        <Suspense>
+          <LoginForm />
+        </Suspense>
         <div className="text-center text-sm space-y-2">
           <p>
             Don&apos;t have an account?{" "}
-            <a href="/signup" className="text-blue-600 hover:underline">
+            <a href="/signup" className="text-primary hover:underline">
               Sign up
             </a>
           </p>
           <p>
-            <a href="/reset-password" className="text-blue-600 hover:underline">
+            <a href="/reset-password" className="text-primary hover:underline">
               Forgot your password?
             </a>
           </p>

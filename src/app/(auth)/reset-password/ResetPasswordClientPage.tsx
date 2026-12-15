@@ -66,7 +66,7 @@ export default function ResetPasswordClientPage() {
           <div className="text-center text-sm">
             <p>
               Remember your password?{' '}
-              <a href="/login" className="text-blue-600 hover:underline">
+              <a href="/login" className="text-primary hover:underline">
                 Log in
               </a>
             </p>

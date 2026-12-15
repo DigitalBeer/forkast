@@ -1,12 +1,18 @@
 "use server";
 
-import { duplicateMeal as duplicateMealInDb } from "@/lib/data/meals";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
-import { revalidatePath as nextRevalidatePath } from "next/cache";
-import type { StorableMeal } from "@/lib/data/meals";
-import { isValidMealId, toDbMealId } from "@/lib/utils";
+import { revalidatePath } from "next/cache";
+import { requireUser } from "@/lib/supabase/require-user";
+import { isValidMealId } from "@/lib/utils";
+import { hasReachedMealLimit, MEAL_LIMIT_MESSAGE } from "@/lib/subscription";
+import { logError } from "@/lib/logger";
+import { parseIngredients, type Meal } from "@/types/meal";
 
-// Define response types for better type safety
+// These actions only handle signed-in users' meals (stored in Supabase).
+// Signed-out users' meals live in localStorage and are handled client-side
+// by src/lib/data/meals.ts.
+
+const MEAL_IMAGES_BUCKET = "meal-images";
+
 export interface DeleteMealResponse {
   success: boolean;
   error?: string;
@@ -16,149 +22,137 @@ export interface DeleteMealResponse {
 export interface DuplicateMealResponse {
   success: boolean;
   error?: string;
-  meal?: StorableMeal;
+  meal?: Meal;
+}
+
+/** Storage path of an image in our bucket, or null for external/absent URLs. */
+function storagePathFromUrl(imageUrl: unknown, userId: string): string | null {
+  if (typeof imageUrl !== "string") return null;
+  const marker = `/storage/v1/object/public/${MEAL_IMAGES_BUCKET}/`;
+  const index = imageUrl.indexOf(marker);
+  if (index === -1) return null;
+  // Strip query string / fragment before decoding so cache-busters don't break removal.
+  const rawSegment = imageUrl.slice(index + marker.length).split(/[?#]/)[0];
+  let path: string;
+  try {
+    path = decodeURIComponent(rawSegment);
+  } catch {
+    return null;
+  }
+  if (path.includes("..") || path.includes("\\")) return null;
+  return path.startsWith(`${userId}/`) ? path : null;
 }
 
 export async function deleteMealAction(
-  mealId: string, 
-  dependencies: { revalidatePath: (path: string) => void } = { revalidatePath: nextRevalidatePath }
+  mealId: string,
 ): Promise<DeleteMealResponse> {
-  // Input validation
-  if (!mealId || typeof mealId !== 'string') {
-    return { 
-      success: false, 
-      error: "Invalid meal ID provided." 
-    };
-  }
-
   if (!isValidMealId(mealId)) {
-    return {
-      success: false,
-      error: "Invalid meal ID format."
-    };
+    return { success: false, error: "Invalid meal ID provided.", mealId };
   }
-
-  const supabase = await createSupabaseServerClient();
-  const { data: { session } } = await supabase.auth.getSession();
-  const isAuthenticated = !!session;
 
   try {
-    if (!isAuthenticated || !session?.user) {
-      return {
-        success: false,
-        error: "Unauthorized",
-        mealId: mealId,
-      };
+    const { supabase, user } = await requireUser();
+    if (!user) {
+      return { success: false, error: "Unauthorized", mealId };
     }
-
-    const normalizedId = toDbMealId(mealId);
 
     const { data: deletedRows, error: deleteError } = await supabase
       .from("meals")
       .delete()
-      .eq("id", normalizedId)
-      .eq("user_id", session.user.id)
-      .select("id");
+      .eq("id", mealId)
+      .eq("user_id", user.id)
+      .select("id, image_url");
 
-    if (deleteError) {
-      throw deleteError;
-    }
+    if (deleteError) throw deleteError;
 
     if (!deletedRows || deletedRows.length === 0) {
       return {
         success: false,
         error: "You don't have permission to delete this meal (or it no longer exists).",
-        mealId: mealId,
+        mealId,
       };
     }
 
-    dependencies.revalidatePath("/meals");
-    return {
-      success: true,
-      mealId: mealId,
-    };
-  } catch (error) {
-    console.error("Failed to delete meal:", error);
-    
-    // More detailed error handling
-    let errorMessage = "Failed to delete the meal. Please try again.";
-    
-    if (error instanceof Error) {
-      // Handle specific error cases
-      if (error.message.includes("constraint")) {
-        errorMessage = "Cannot delete meal due to existing dependencies.";
-      } else if (error.message.includes("permission")) {
-        errorMessage = "You don't have permission to delete this meal.";
-      }
+    // Best-effort: remove the meal's uploaded photo so it isn't orphaned.
+    const imagePath = storagePathFromUrl(deletedRows[0].image_url, user.id);
+    if (imagePath) {
+      const { error: storageError } = await supabase.storage
+        .from(MEAL_IMAGES_BUCKET)
+        .remove([imagePath]);
+      if (storageError) logError("deleteMealAction (image cleanup)", storageError);
     }
-    
-    return { 
-      success: false, 
-      error: errorMessage,
-      mealId: mealId
+
+    revalidatePath("/meals");
+    return { success: true, mealId };
+  } catch (error) {
+    logError("deleteMealAction", error);
+    return {
+      success: false,
+      error: "Failed to delete the meal. Please try again.",
+      mealId,
     };
   }
 }
 
 export async function duplicateMealAction(
   mealId: string,
-  dependencies: { revalidatePath: (path: string) => void } = { revalidatePath: nextRevalidatePath }
 ): Promise<DuplicateMealResponse> {
-  // Input validation
-  if (!mealId || typeof mealId !== 'string') {
-    return { 
-      success: false, 
-      error: "Invalid meal ID provided." 
-    };
-  }
-
   if (!isValidMealId(mealId)) {
-    return {
-      success: false,
-      error: "Invalid meal ID format."
-    };
-  }
-
-  const supabase = await createSupabaseServerClient();
-  const { data: { session } } = await supabase.auth.getSession();
-  const isAuthenticated = !!session;
-  const userId = session?.user?.id;
-
-  if (!isAuthenticated || !userId) {
-    return {
-      success: false,
-      error: "Unauthorized",
-    };
+    return { success: false, error: "Invalid meal ID provided." };
   }
 
   try {
-    const result = await duplicateMealInDb(mealId, isAuthenticated, userId, supabase);
-
-    if (!result.success) {
-      return {
-        success: false,
-        error: result.error
-      };
+    const { supabase, user } = await requireUser();
+    if (!user) {
+      return { success: false, error: "Unauthorized" };
     }
 
-    dependencies.revalidatePath("/meals");
-    return { 
+    const { data: original, error: fetchError } = await supabase
+      .from("meals")
+      .select("name, meal_type, description, ingredients, instructions, tags, source_url")
+      .eq("id", mealId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+
+    if (fetchError) throw fetchError;
+    if (!original) {
+      return { success: false, error: "Meal not found." };
+    }
+
+    // A copy is a new meal, so it counts against the free-tier cap.
+    if (await hasReachedMealLimit(supabase, user.id)) {
+      return { success: false, error: MEAL_LIMIT_MESSAGE };
+    }
+
+    const { data: copy, error: insertError } = await supabase
+      .from("meals")
+      .insert({
+        ...original,
+        name: `${original.name} (Copy)`,
+        ingredients: parseIngredients(original.ingredients),
+        user_id: user.id,
+      })
+      .select("*")
+      .single();
+
+    if (insertError) throw insertError;
+
+    revalidatePath("/meals");
+    return {
       success: true,
-      meal: result.data
+      meal: {
+        ...copy,
+        id: String(copy.id),
+        tags: copy.tags ?? [],
+        ingredients: parseIngredients(copy.ingredients),
+        sourceUrl: copy.source_url ?? undefined,
+      } as Meal,
     };
   } catch (error) {
-    console.error("Failed to duplicate meal:", error);
-    
-    let errorMessage = "Failed to duplicate the meal. Please try again.";
-    
-    if (error instanceof Error) {
-      errorMessage = error.message;
-    }
-    
-    return { 
-      success: false, 
-      error: errorMessage
+    logError("duplicateMealAction", error);
+    return {
+      success: false,
+      error: "Failed to duplicate the meal. Please try again.",
     };
   }
 }
-

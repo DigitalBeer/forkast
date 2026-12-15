@@ -2,10 +2,9 @@
 
 import { PlannerMealCard } from './PlannerMealCard';
 import type { Meal } from '@/types/meal';
-import type { MealSuggestion } from '@/lib/services/suggestionService';
 
 interface MealSuggestionPanelProps {
-  suggestions: MealSuggestion[] | Meal[];
+  suggestions: Meal[];
 }
 
 export function MealSuggestionPanel({ suggestions }: MealSuggestionPanelProps) {
@@ -19,15 +18,15 @@ export function MealSuggestionPanel({ suggestions }: MealSuggestionPanelProps) {
       </div>
 
       {/* Suggestions List */}
-      <div className="h-[800px] overflow-y-auto pr-2">
+      <div className="max-h-[800px] overflow-y-auto pr-2">
         {uniqueSuggestions.length === 0 ? (
           <div className="text-center py-8 text-muted-foreground">
-            No suggestions available. Click &apos;Refresh Suggestions&apos; to get new suggestions.
+            No suggestions match these filters yet. Add more meals or loosen the filters.
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {uniqueSuggestions.map(meal => (
-              <PlannerMealCard key={meal.id} meal={meal as Meal} />
+              <PlannerMealCard key={meal.id} meal={meal} selectable />
             ))}
           </div>
         )}

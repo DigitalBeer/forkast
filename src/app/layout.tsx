@@ -43,8 +43,10 @@ export default function RootLayout({
         className={`${GeistSans.variable} ${GeistMono.variable} ${caveat.variable} ${lora.variable} antialiased`}
       >
         <FilterDefs />
-        <NavBar />
-        <Providers>{children}</Providers>
+        <Providers>
+          <NavBar />
+          {children}
+        </Providers>
       </body>
     </html>
   );

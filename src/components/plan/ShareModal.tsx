@@ -2,7 +2,14 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { X, Copy, Check, Share2, Trash2 } from 'lucide-react';
+import { Copy, Check, Share2, Trash2 } from 'lucide-react';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -84,26 +91,22 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
     }
   };
 
-  if (!isOpen) return null;
-
   const shares = sharesData?.shares || [];
 
+  // Radix dialog: focus trap, Escape to close, and proper dialog semantics
+  // for screen readers (the old hand-built overlay had none of these).
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-      <div className="bg-white rounded-lg shadow-xl max-w-md w-full mx-4 max-h-[85vh] flex flex-col">
-        <div className="flex items-center justify-between p-6 border-b">
-          <div className="flex items-center gap-2">
-            <Share2 className="w-5 h-5 text-blue-600" />
-            <h2 className="text-lg font-semibold">Share Meal Plan</h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-600"
-            data-testid="close-share-modal"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+    <Dialog open={isOpen} onOpenChange={open => !open && onClose()}>
+      <DialogContent className="max-w-md p-0 max-h-[85vh] flex flex-col gap-0">
+        <DialogHeader className="p-6 border-b">
+          <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
+            <Share2 className="w-5 h-5 text-primary" aria-hidden="true" />
+            Share Meal Plan
+          </DialogTitle>
+          <DialogDescription className="sr-only">
+            Create or revoke links that let others view this meal plan.
+          </DialogDescription>
+        </DialogHeader>
 
         <div className="p-6 overflow-y-auto">
           {/* Create New Share */}
@@ -116,7 +119,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
                   type="checkbox"
                   checked={includeDetails}
                   onChange={(e) => setIncludeDetails(e.target.checked)}
-                  className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                  className="rounded border-gray-300 text-primary focus:ring-primary"
                 />
                 <span className="text-sm text-gray-700">Include meal details (ingredients & instructions)</span>
               </label>
@@ -125,7 +128,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
             <button
               onClick={handleCreateShare}
               disabled={createShareMutation.isPending}
-              className="w-full px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed"
+              className="w-full px-4 py-2 bg-primary text-primary-foreground rounded-md hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {createShareMutation.isPending ? 'Creating...' : 'Generate Share Link'}
             </button>
@@ -192,7 +195,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
             </div>
           )}
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,115 +1,78 @@
-import { SupabaseAdapter, LocalStorageAdapter, getMealAdapter } from "./adapters";
+import { LocalStorageAdapter, getMealAdapter } from "./adapters";
 import type { StorableMeal } from "./adapters";
 import type { MealFormInputs } from "@/components/meals/MealForm";
 import type { Meal } from "@/types/meal";
 import { mealSchema } from "@/components/meals/MealForm";
 import { MealHistoryService } from "./meal-history.service";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import { useAuthStore } from "@/store/auth";
 
-// Re-export StorableMeal for public API
+// Client-side meal data access. Signed-in users' meals go through /api/meals
+// (Supabase); signed-out users' meals live in localStorage. Signed-in delete
+// and duplicate are server actions in src/app/actions/mealActions.ts.
+
 export type { StorableMeal };
 
-// Unified upsert function that handles storage logic internally
-export async function upsertMeal(data: MealFormInputs, id?: string): Promise<ServiceResponse<StorableMeal>> {
-  // Get auth state from the store
-  const authState = typeof window !== 'undefined' ? 
-    (await import('@/store/auth')).useAuthStore.getState() : 
-    { user: null };
-  
-  const isAuthenticated = !!authState.user;
-  const userId = authState.user?.id;
-  
-  // Prefer server-backed storage in the browser (cookie-based auth may exist even if Zustand isn't hydrated yet).
-  if (typeof window !== 'undefined') {
-    const supabaseResult = await upsertMealSupabase(data, id, userId);
-    if (supabaseResult.success) return supabaseResult;
-
-    // Fallback to local storage only when unauthenticated.
-    if (supabaseResult.error === 'Unauthorized') {
-      return upsertMealLocal(data, id);
-    }
-
-    return supabaseResult;
-  }
-
-  // Server-side execution path
-  if (isAuthenticated) {
-    return upsertMealSupabase(data, id, userId);
-  }
-
-  return upsertMealLocal(data, id);
-}
-
-// Define response types for better type safety
 export interface ServiceResponse<T> {
   success: boolean;
   data?: T;
   error?: string;
 }
 
-const supabaseAdapter = new SupabaseAdapter();
+const SESSION_EXPIRED_MESSAGE = "Your session has expired. Please sign in again.";
+
 const localAdapter = new LocalStorageAdapter();
 
-export async function upsertMealSupabase(
+function validationError(error: { errors: Array<{ message: string }> }) {
+  return `Invalid meal data: ${error.errors.map(e => e.message).join(', ')}`;
+}
+
+/** Create (no `id`) or update a meal, for whichever kind of user this is. */
+export async function upsertMeal(data: MealFormInputs, id?: string): Promise<ServiceResponse<StorableMeal>> {
+  // Signed-out users save to this browser only.
+  if (!useAuthStore.getState().user) {
+    return upsertMealLocal(data, id);
+  }
+
+  const result = await upsertMealSupabase(data, id);
+  // A signed-in user whose session expired must find out -- silently saving
+  // to localStorage would hide the meal from their account.
+  if (!result.success && result.error === 'Unauthorized') {
+    return { success: false, error: SESSION_EXPIRED_MESSAGE };
+  }
+  return result;
+}
+
+async function upsertMealSupabase(
   data: MealFormInputs,
   id?: string,
-  userId?: string
 ): Promise<ServiceResponse<StorableMeal>> {
-  // Input validation using Zod schema
   const validation = mealSchema.safeParse(data);
   if (!validation.success) {
-    return { 
-      success: false, 
-      error: `Invalid meal data: ${validation.error.errors.map(e => e.message).join(', ')}` 
-    };
+    return { success: false, error: validationError(validation.error) };
   }
-  
+
   try {
-    if (typeof window !== 'undefined') {
-      const response = await fetch('/api/meals', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...data, id }),
-      });
+    const response = await fetch('/api/meals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...data, id }),
+    });
 
-      if (response.status === 401) {
-        return { success: false, error: 'Unauthorized' };
-      }
-
-      if (!response.ok) {
-        const payload = (await response.json().catch(() => null)) as { error?: string } | null;
-        return {
-          success: false,
-          error: payload?.error || 'Failed to save meal',
-        };
-      }
-
-      const result = (await response.json()) as StorableMeal;
-      return { success: true, data: result };
+    if (response.status === 401) {
+      return { success: false, error: 'Unauthorized' };
     }
 
-    const result = await supabaseAdapter.upsert(data, id, userId);
-    
-    // Record history if this is an update (id exists) and user is authenticated
-    if (id && userId) {
-      try {
-        await MealHistoryService.recordMealAction(
-          result.id, 
-          'planned',
-          { source: 'upsertMealSupabase' }
-        );
-      } catch (historyError) {
-        console.error('Failed to record meal history:', historyError);
-        // Don't fail the main operation if history recording fails
-      }
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      return { success: false, error: payload?.error || 'Failed to save meal' };
     }
-    
-    return { success: true, data: result };
+
+    return { success: true, data: (await response.json()) as StorableMeal };
   } catch (error) {
-    console.error("Failed to upsert meal in Supabase:", error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : "Unknown error occurred while saving meal to Supabase" 
+    console.error("Failed to save meal:", error);
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error occurred while saving meal",
     };
   }
 }
@@ -118,197 +81,123 @@ export async function upsertMealLocal(
   data: MealFormInputs,
   id?: string
 ): Promise<ServiceResponse<StorableMeal>> {
-  // Input validation using Zod schema
   const validation = mealSchema.safeParse(data);
   if (!validation.success) {
-    return { 
-      success: false, 
-      error: `Invalid meal data: ${validation.error.errors.map(e => e.message).join(', ')}` 
-    };
+    return { success: false, error: validationError(validation.error) };
   }
-  
+
   try {
     const result = await localAdapter.upsert(data, id);
     if (!result) {
-      return { 
-        success: false, 
-        error: "Failed to save meal to local storage - storage returned undefined" 
+      return {
+        success: false,
+        error: "Failed to save meal to local storage - storage returned undefined"
       };
     }
     return { success: true, data: result };
   } catch (error) {
     console.error("Failed to upsert meal in local storage:", error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : "Unknown error occurred while saving meal to local storage" 
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error occurred while saving meal to local storage"
     };
   }
 }
 
+// Views are not recorded in meal_history: nothing reads them, and they were
+// written on every page load (several times per visit).
 export async function getMeal(
   id: string,
   isAuthenticated: boolean,
-  userId?: string
-): Promise<ServiceResponse<StorableMeal | undefined>> {
-  // Input validation
+): Promise<ServiceResponse<Meal | undefined>> {
   if (!id || typeof id !== 'string') {
-    return { 
-      success: false, 
-      error: "Invalid meal ID provided." 
-    };
+    return { success: false, error: "Invalid meal ID provided." };
   }
 
   try {
-    const adapter = getMealAdapter(isAuthenticated);
-    const result = await adapter.get(id);
-    
-    // Record view history if user is authenticated and has a userId
-    if (result && isAuthenticated && userId) {
-      try {
-        await MealHistoryService.recordMealAction(
-          result.id,
-          'viewed',
-          { source: 'getMeal' }
-        );
-      } catch (historyError) {
-        console.error('Failed to record meal view history:', historyError);
-        // Don't fail the main operation if history recording fails
-      }
-    }
-    
+    const result = await getMealAdapter(isAuthenticated).get(id);
+
     return { success: true, data: result };
   } catch (error) {
     console.error("Failed to get meal:", error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : "Unknown error occurred while retrieving meal" 
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error occurred while retrieving meal"
     };
   }
 }
 
 export async function getAllMeals(isAuthenticated: boolean): Promise<ServiceResponse<Meal[]>> {
   try {
-    if (isAuthenticated && typeof window !== 'undefined') {
+    if (isAuthenticated) {
       const response = await fetch('/api/meals');
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as { error?: string } | null;
         return { success: false, error: payload?.error || 'Failed to load meals' };
       }
-
-      const result = (await response.json()) as Meal[];
-      return { success: true, data: result };
+      return { success: true, data: (await response.json()) as Meal[] };
     }
 
-    const adapter = getMealAdapter(isAuthenticated);
-    const result = await adapter.getAll();
-    return { success: true, data: result };
+    return { success: true, data: await localAdapter.getAll() };
   } catch (error) {
     console.error("Failed to get all meals:", error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : "Unknown error occurred while retrieving meals" 
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : "Unknown error occurred while retrieving meals"
     };
   }
 }
 
-export async function deleteMeal(id: string, isAuthenticated: boolean): Promise<ServiceResponse<void>> {
-  // Basic validation
-  if (!id || typeof id !== 'string') {
-    return { 
-      success: false, 
-      error: "Invalid meal ID provided." 
-    };
-  }
+/** Delete a signed-out user's meal from localStorage. */
+export async function deleteLocalMeal(id: string): Promise<ServiceResponse<void>> {
   try {
-    const adapter = getMealAdapter(isAuthenticated);
-    await adapter.delete(id);
+    await localAdapter.delete(id);
     return { success: true };
   } catch (error) {
     console.error("Failed to delete meal:", error);
-    
-    // More detailed error handling
-    let errorMessage = "Failed to delete the meal. Please try again.";
-    
-    if (error instanceof Error) {
-      // Handle specific error cases
-      if (error.message.includes("constraint")) {
-        errorMessage = "Cannot delete meal due to existing dependencies.";
-      } else if (error.message.includes("permission")) {
-        errorMessage = "You don't have permission to delete this meal.";
-      }
-    }
-    
-    return { 
-      success: false, 
-      error: errorMessage
-    };
+    return { success: false, error: "Failed to delete the meal. Please try again." };
   }
 }
 
-export async function duplicateMeal(
-  id: string,
-  isAuthenticated: boolean,
-  userId?: string,
-  supabaseClient?: SupabaseClient,
-): Promise<ServiceResponse<StorableMeal>> {
-  // Input validation
-  if (!id || typeof id !== 'string') {
+/** Copy a signed-out user's meal within localStorage. */
+export async function duplicateLocalMeal(meal: Meal): Promise<ServiceResponse<StorableMeal>> {
+  return upsertMealLocal({
+    name: `${meal.name} (Copy)`,
+    meal_type: meal.meal_type,
+    description: meal.description || '',
+    sourceUrl: meal.sourceUrl || '',
+    ingredients: meal.ingredients ?? [],
+    instructions: meal.instructions || '',
+    tags: meal.tags || [],
+  });
+}
+
+/**
+ * Record that a signed-in user cooked a meal: sets last_prepared, bumps
+ * usage_count and adds a "cooked" history entry for suggestion ranking.
+ */
+export async function markMealCooked(
+  mealId: string,
+  details: Record<string, unknown> = {},
+): Promise<ServiceResponse<void>> {
+  try {
+    const response = await fetch(`/api/meals/${mealId}/prepare`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    if (!response.ok) {
+      const payload = (await response.json().catch(() => null)) as { error?: string } | null;
+      return { success: false, error: payload?.error || 'Failed to mark meal as cooked' };
+    }
+    MealHistoryService.recordMealAction(mealId, 'cooked', details).catch(err =>
+      console.error('Failed to record cooked history:', err),
+    );
+    return { success: true };
+  } catch (error) {
     return {
       success: false,
-      error: "Invalid meal ID provided."
-    };
-  }
-
-  try {
-    // Try to get the original meal from the appropriate adapter
-    const adapter = getMealAdapter(isAuthenticated, supabaseClient);
-
-    let originalMeal = await adapter.get(id);
-
-    // If authenticated but not found in Supabase, try localStorage.
-    // Browser-only: on the server there is no localStorage to fall back to.
-    if (!originalMeal && isAuthenticated && typeof window !== 'undefined') {
-      const localAdapter = new LocalStorageAdapter();
-      originalMeal = await localAdapter.get(id);
-    }
-    
-    if (!originalMeal) {
-      return { 
-        success: false, 
-        error: "Meal not found in either Supabase or localStorage." 
-      };
-    }
-
-    // Create a copy with modified name
-    const mealData: MealFormInputs = {
-      name: `${originalMeal.name} (Copy)`,
-      meal_type: originalMeal.meal_type,
-      description: originalMeal.description || '',
-      sourceUrl: originalMeal.sourceUrl || '',
-      ingredients: originalMeal.ingredients || '',
-      instructions: originalMeal.instructions || '',
-      tags: originalMeal.tags || []
-    };
-
-    // Validate the meal data
-    const validation = mealSchema.safeParse(mealData);
-    if (!validation.success) {
-      console.error('[duplicateMeal] Validation failed:', validation.error);
-      return { 
-        success: false, 
-        error: `Invalid meal data: ${validation.error.errors.map(e => e.message).join(', ')}` 
-      };
-    }
-
-    // Create the duplicate
-    const result = await adapter.upsert(mealData, undefined, userId);
-    
-    return { success: true, data: result };
-  } catch (error) {
-    console.error("[duplicateMeal] ERROR:", error);
-    return { 
-      success: false, 
-      error: error instanceof Error ? error.message : "Unknown error occurred while duplicating meal" 
+      error: error instanceof Error ? error.message : 'Failed to mark meal as cooked',
     };
   }
 }

@@ -7,17 +7,20 @@
 import { createClient } from '@supabase/supabase-js';
 import { config } from 'dotenv';
 import { resolve } from 'path';
+import { assertSafeTarget, findUserByEmail, getPositionalArg } from './lib/guard';
 
 // Load environment variables from .env.local
 config({ path: resolve(process.cwd(), '.env.local') });
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.EDGE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY;
+const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.EDGE_SERVICE_ROLE_KEY;
 
 if (!supabaseUrl || !supabaseKey) {
   console.error('❌ Missing Supabase credentials');
   process.exit(1);
 }
+
+assertSafeTarget(supabaseUrl);
 
 const supabase = createClient(supabaseUrl, supabaseKey);
 
@@ -336,39 +339,34 @@ async function updateMealIngredients(userId: string) {
 
   for (const mealUpdate of updatedMeals) {
     console.log(`Updating: ${mealUpdate.name}`);
-    
-    const { error } = await supabase
+
+    const { data, error } = await supabase
       .from('meals')
       .update({ ingredients: mealUpdate.ingredients })
       .eq('name', mealUpdate.name)
-      .eq('user_id', userId);
+      .eq('user_id', userId)
+      .select('id');
 
     if (error) {
       console.error(`Error updating ${mealUpdate.name}:`, error);
+    } else if (!data || data.length === 0) {
+      console.log(`⚠ No matching meal found for "${mealUpdate.name}"`);
     } else {
-      console.log(`✅ Updated ${mealUpdate.name}`);
+      console.log(`✅ Updated ${mealUpdate.name} (${data.length} row${data.length === 1 ? '' : 's'})`);
     }
   }
 }
 
 // Main execution
 async function main() {
-  const userEmail = process.argv[2];
+  const userEmail = getPositionalArg();
 
   if (!userEmail) {
-    console.error('Usage: npx tsx scripts/update-meal-ingredients.ts <user-email>');
+    console.error('Usage: npx tsx scripts/update-meal-ingredients.ts <user-email> [--confirm-prod]');
     process.exit(1);
   }
 
-  // Get user ID from email
-  const { data: userData, error: userError } = await supabase.auth.admin.listUsers();
-
-  if (userError) {
-    console.error('Error fetching users:', userError);
-    process.exit(1);
-  }
-
-  const user = userData.users.find(u => u.email === userEmail);
+  const user = await findUserByEmail(supabase, userEmail);
 
   if (!user) {
     console.error(`User not found: ${userEmail}`);

@@ -1,23 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
 import { stripe } from '@/lib/stripe';
+import { logError } from '@/lib/logger';
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-    
-    // Get authenticated user via session (avoids rate-limiting getUser() calls)
-    const { data: { session: authSession }, error: authError } = await supabase.auth.getSession();
-    
-    if (authError || !authSession?.user) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+    const { supabase, user } = await requireUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = authSession.user;
 
-    // Get user's Stripe customer ID
     const { data: profile } = await supabase
       .from('profiles')
       .select('stripe_customer_id')
@@ -27,22 +19,24 @@ export async function POST(req: NextRequest) {
     if (!profile?.stripe_customer_id) {
       return NextResponse.json(
         { error: 'No Stripe customer found' },
-        { status: 404 }
+        { status: 404 },
       );
     }
 
-    // Create billing portal session
+    // Fixed base URL rather than the client-supplied Origin header.
+    const baseUrl = process.env.NEXT_PUBLIC_APP_URL || req.nextUrl.origin;
+
     const session = await stripe.billingPortal.sessions.create({
       customer: profile.stripe_customer_id,
-      return_url: `${req.headers.get('origin')}/account`,
+      return_url: `${baseUrl}/account`,
     });
 
     return NextResponse.json({ url: session.url });
   } catch (error) {
-    console.error('Error creating portal session:', error);
+    logError('POST /api/stripe/portal', error);
     return NextResponse.json(
       { error: 'Failed to create portal session' },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

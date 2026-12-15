@@ -6,18 +6,7 @@ import { useAuthStore } from "@/store/auth";
 import Link from "next/link";
 import { Crown, Key, Settings, Mail, Edit2, Check, X } from "lucide-react";
 
-const DIETARY_OPTIONS = [
-  "Vegetarian",
-  "Vegan",
-  "Gluten-Free",
-  "Dairy-Free",
-  "Nut-Free",
-  "Low-Carb",
-  "Keto",
-  "Paleo",
-  "Halal",
-  "Kosher",
-];
+import { DIETARY_OPTIONS, normalizeDietaryPreferences } from "@/lib/data/dietary-options";
 
 
 export default function ProfileManagement() {
@@ -26,7 +15,6 @@ export default function ProfileManagement() {
   const [fullName, setFullName] = useState("");
   const [subscriptionStatus, setSubscriptionStatus] = useState<"free" | "premium">("free");
   const [dietaryPreferences, setDietaryPreferences] = useState<string[]>([]);
-  const [measurementSystem, setMeasurementSystem] = useState<"metric" | "imperial">("metric");
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
@@ -61,7 +49,6 @@ export default function ProfileManagement() {
           id: user.id,
           full_name: user.user_metadata?.full_name || "",
           dietary_preferences: [],
-          measurement_system: "metric",
         })
         .select()
         .single();
@@ -79,8 +66,7 @@ export default function ProfileManagement() {
     if (data) {
       setFullName(data.full_name || "");
       setSubscriptionStatus(data.subscription_status || "free");
-      setDietaryPreferences(data.dietary_preferences || []);
-      setMeasurementSystem(data.measurement_system || "metric");
+      setDietaryPreferences(normalizeDietaryPreferences(data.dietary_preferences));
     }
     setInitialLoading(false);
   }, [user]);
@@ -100,54 +86,18 @@ export default function ProfileManagement() {
     setError(null);
 
     const supabase = createClient();
-    
-    // Build update object - only include preference fields if they exist in the schema
-    const updateData: Record<string, unknown> = {
-      full_name: fullName,
-      updated_at: new Date().toISOString(),
-    };
-
-    // Try to update with all fields
-    const fullUpdateData = {
-      ...updateData,
-      dietary_preferences: dietaryPreferences,
-      measurement_system: measurementSystem,
-    };
-    
-    const { error, data: _updateResult } = await supabase
+    const { error } = await supabase
       .from("profiles")
-      .update(fullUpdateData)
-      .eq("id", user.id)
-      .select();
+      .update({
+        full_name: fullName,
+        dietary_preferences: normalizeDietaryPreferences(dietaryPreferences),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", user.id);
 
     if (error) {
-      // Check if it's a column error (migration not applied)
-      const isColumnError = (
-        error.code === '42703' || 
-        error.code === 'PGRST204' ||
-        error.message?.includes('dietary_preferences') ||
-        error.message?.includes('measurement_system') ||
-        error.message?.includes('column')
-      );
-      
-      if (isColumnError) {
-        console.warn("Preference columns not found, updating name only:", error.message);
-        const result = await supabase
-          .from("profiles")
-          .update(updateData)
-          .eq("id", user.id)
-          .select();
-        
-        if (result.error) {
-          setError("Error updating profile");
-          console.error("Error updating profile:", result.error);
-        } else {
-          setMessage("Profile updated (preferences require DB migration)");
-        }
-      } else {
-        setError("Error updating profile");
-        console.error("Error updating profile:", error);
-      }
+      setError("Error updating profile");
+      console.error("Error updating profile:", error.message);
     } else {
       setMessage("Profile updated successfully");
     }
@@ -232,29 +182,20 @@ export default function ProfileManagement() {
       <h1 className="text-2xl font-bold text-gray-900">Profile Settings</h1>
 
       {/* Subscription Status Card */}
-      <div className="bg-white rounded-lg shadow border p-4">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className={`p-2 rounded-lg ${subscriptionStatus === "premium" ? "bg-yellow-100" : "bg-gray-100"}`}>
-              <Crown className={`w-5 h-5 ${subscriptionStatus === "premium" ? "text-yellow-600" : "text-gray-400"}`} />
-            </div>
-            <div>
-              <h2 className="font-semibold text-gray-900">
-                {subscriptionStatus === "premium" ? "Premium Plan" : "Free Plan"}
-              </h2>
-              <p className="text-sm text-gray-600">
-                {subscriptionStatus === "premium" ? "Unlimited meals" : "Limited to 42 meals"}
-              </p>
-            </div>
-          </div>
-          <Link
-            href="/account"
-            className="text-sm text-blue-600 hover:text-blue-700 font-medium"
-            data-testid="manage-subscription-link"
-          >
-            Manage Subscription
-          </Link>
+      <div className="bg-white rounded-lg shadow border p-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Crown className={`w-5 h-5 ${subscriptionStatus === "premium" ? "text-yellow-600" : "text-gray-400"}`} />
+          <span className="text-sm text-gray-700">
+            {subscriptionStatus === "premium" ? "Premium plan" : "Free plan"}
+          </span>
         </div>
+        <Link
+          href="/account"
+          className="text-sm text-primary hover:underline font-medium"
+          data-testid="manage-subscription-link"
+        >
+          Plan &amp; billing
+        </Link>
       </div>
 
       {/* Email Update Section */}
@@ -272,7 +213,7 @@ export default function ProfileManagement() {
               <button
                 type="button"
                 onClick={() => setIsEditingEmail(true)}
-                className="text-sm text-blue-600 hover:text-blue-700 flex items-center gap-1"
+                className="text-sm text-primary hover:underline flex items-center gap-1"
                 data-testid="edit-email-button"
               >
                 <Edit2 className="w-3 h-3" />
@@ -298,7 +239,7 @@ export default function ProfileManagement() {
                   type="email"
                   value={newEmail}
                   onChange={(e) => setNewEmail(e.target.value)}
-                  className="flex-1 px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  className="flex-1 px-3 py-2 border rounded focus:ring-2 focus:ring-primary focus:border-primary"
                   placeholder="Enter new email address"
                   data-testid="new-email-input"
                   required
@@ -315,7 +256,7 @@ export default function ProfileManagement() {
                   type="button"
                   onClick={handleEmailUpdate}
                   disabled={emailLoading || !newEmail}
-                  className="p-2 text-blue-600 hover:text-blue-700 disabled:opacity-50"
+                  className="p-2 text-primary hover:underline disabled:opacity-50"
                   data-testid="save-email-button"
                 >
                   {emailLoading ? (
@@ -326,12 +267,12 @@ export default function ProfileManagement() {
                 </button>
               </div>
               {emailError && <p className="text-red-600 text-xs">{emailError}</p>}
-              {emailMessage && <p className="text-green-600 text-xs">{emailMessage}</p>}
+              {emailMessage && <p className="text-primary text-xs">{emailMessage}</p>}
             </div>
           )}
           
           {!isEditingEmail && emailMessage && (
-            <p className="text-green-600 text-xs mt-1">{emailMessage}</p>
+            <p className="text-primary text-xs mt-1">{emailMessage}</p>
           )}
           
           {showRefreshHint && (
@@ -341,7 +282,7 @@ export default function ProfileManagement() {
                 <button
                   type="button"
                   onClick={() => window.location.reload()}
-                  className="text-blue-600 underline hover:text-blue-800"
+                  className="text-primary underline hover:text-primary/80"
                 >
                   Refresh the page
                 </button>
@@ -365,7 +306,7 @@ export default function ProfileManagement() {
             type="text"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            className="w-full px-3 py-2 border rounded focus:ring-2 focus:ring-primary focus:border-primary"
             placeholder="Enter your name"
             data-testid="profile-fullname"
           />
@@ -379,63 +320,42 @@ export default function ProfileManagement() {
           <div className="mb-4">
             <label className="block text-sm font-medium mb-2">Dietary Preferences</label>
             <div className="flex flex-wrap gap-2" data-testid="dietary-preferences">
-              {DIETARY_OPTIONS.map((pref) => (
+              {DIETARY_OPTIONS.map((option) => (
                 <button
-                  key={pref}
+                  key={option.id}
                   type="button"
-                  onClick={() => toggleDietaryPreference(pref)}
+                  onClick={() => toggleDietaryPreference(option.id)}
+                  aria-pressed={dietaryPreferences.includes(option.id)}
                   className={`px-3 py-1 rounded-full text-sm border transition-colors ${
-                    dietaryPreferences.includes(pref)
-                      ? "bg-blue-100 border-blue-300 text-blue-700"
+                    dietaryPreferences.includes(option.id)
+                      ? "bg-primary/10 border-primary text-primary"
                       : "bg-gray-50 border-gray-200 text-gray-600 hover:bg-gray-100"
                   }`}
-                  data-testid={`dietary-${pref.toLowerCase().replace(/[^a-z]/g, "-")}`}
+                  data-testid={`dietary-${option.id}`}
                 >
-                  {pref}
+                  {option.label}
                 </button>
               ))}
             </div>
+            <p className="text-xs text-gray-500 mt-2">
+              Used as the default filter for meal suggestions in the planner.
+            </p>
           </div>
 
-          {/* Measurement System */}
-          <div>
-            <label className="block text-sm font-medium mb-2">Measurement System</label>
-            <div className="flex gap-4" data-testid="measurement-system">
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="measurementSystem"
-                  value="metric"
-                  checked={measurementSystem === "metric"}
-                  onChange={() => setMeasurementSystem("metric")}
-                  className="w-4 h-4 text-blue-600"
-                  data-testid="measurement-metric"
-                />
-                <span className="text-sm">Metric (g, kg, ml, L)</span>
-              </label>
-              <label className="flex items-center gap-2 cursor-pointer">
-                <input
-                  type="radio"
-                  name="measurementSystem"
-                  value="imperial"
-                  checked={measurementSystem === "imperial"}
-                  onChange={() => setMeasurementSystem("imperial")}
-                  className="w-4 h-4 text-blue-600"
-                  data-testid="measurement-imperial"
-                />
-                <span className="text-sm">Imperial (oz, lb, cups)</span>
-              </label>
-            </div>
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-gray-700">Disliked ingredients &amp; favourite meal styles</span>
+            <Link href="/onboarding?next=/profile" className="text-primary hover:underline font-medium">
+              Edit
+            </Link>
           </div>
         </div>
-
         {error && <p className="text-red-600 text-sm" data-testid="profile-error">{error}</p>}
-        {message && <p className="text-green-600 text-sm" data-testid="profile-success">{message}</p>}
+        {message && <p className="text-primary text-sm" data-testid="profile-success">{message}</p>}
         
         <button
           type="submit"
           disabled={loading}
-          className="w-full bg-blue-600 text-white py-2 px-4 rounded font-medium hover:bg-blue-700 disabled:opacity-50 transition-colors"
+          className="w-full bg-primary text-primary-foreground py-2 px-4 rounded font-medium hover:bg-primary/90 disabled:opacity-50 transition-colors"
           data-testid="save-profile-button"
         >
           {loading ? "Saving..." : "Save Changes"}
@@ -456,7 +376,7 @@ export default function ProfileManagement() {
           </div>
           <Link
             href="/reset-password"
-            className="text-sm text-blue-600 hover:text-blue-700 font-medium"
+            className="text-sm text-primary hover:underline font-medium"
             data-testid="change-password-link"
           >
             Change Password

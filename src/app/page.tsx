@@ -9,7 +9,6 @@ import {
   Clock,
   TrendingUp,
   Utensils,
-  Newspaper,
   Share2,
 } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -82,24 +81,37 @@ function AuthenticatedDashboard() {
     queryFn: async () => {
       const response = await fetch('/api/meal-plans/history?limit=10');
       if (!response.ok) return [];
-      const data = await response.json();
-      return data.plans || [];
+      const payload = (await response.json()) as {
+        data?: Array<{
+          id: string | number;
+          startDate: string;
+          endDate: string;
+          summary?: { mealCount?: number };
+        }>;
+      };
+      return (payload.data ?? []).map(plan => ({
+        id: Number(plan.id),
+        startDate: plan.startDate,
+        endDate: plan.endDate,
+        mealCount: plan.summary?.mealCount ?? 0,
+      }));
     },
     staleTime: 5 * 60 * 1000,
   });
 
-  const { data: userMeals } = useQuery<MealPlanMeal[]>({
-    queryKey: ['user-meals-with-images'],
+  // GET /api/meals returns a plain array of the user's meals.
+  const { data: allMeals } = useQuery<MealPlanMeal[]>({
+    queryKey: ['user-meals'],
     queryFn: async () => {
-      const response = await fetch('/api/meals?limit=10');
+      const response = await fetch('/api/meals');
       if (!response.ok) return [];
       const data = await response.json();
-      return (data.meals || []).filter(
-        (m: MealPlanMeal) => m.image_url || m.thumbnail,
-      );
+      return Array.isArray(data) ? data : [];
     },
     staleTime: 5 * 60 * 1000,
   });
+  const userMeals = (allMeals ?? []).filter(m => m.image_url || m.thumbnail);
+  const hasNoMeals = allMeals !== undefined && allMeals.length === 0;
 
   if (planLoading) {
     return (
@@ -211,12 +223,30 @@ function AuthenticatedDashboard() {
             Dashboard
           </h1>
           <Link
-            href="/planner"
+            href={hasNoMeals ? '/meals/new' : '/planner'}
             className="px-4 py-2 bg-primary text-primary-foreground font-medium rounded-md hover:bg-primary/90 transition-colors"
           >
-            Plan New Week
+            {hasNoMeals ? 'Add a Meal' : 'Plan New Week'}
           </Link>
         </div>
+
+        {hasNoMeals && (
+          <div className="mb-6 rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 p-6">
+            <h2 className="text-lg font-serif font-semibold text-foreground">
+              Start by adding the meals your family eats
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Plans and shopping lists are built from your own meals. Add a few
+              favourites first, then plan the week.
+            </p>
+            <Link
+              href="/meals/new"
+              className="mt-4 inline-block px-4 py-2 bg-primary text-primary-foreground font-medium rounded-md hover:bg-primary/90"
+            >
+              Add your first meal
+            </Link>
+          </div>
+        )}
 
         {/* Widget Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -249,10 +279,10 @@ function AuthenticatedDashboard() {
                   View Full Plan →
                 </Link>
                 <Link
-                  href={`/meal-plans/${mealPlan.id}`}
+                  href={`/meal-plans/${mealPlan.id}/shopping-list`}
                   className="text-sm text-cookbook-terracotta hover:text-cookbook-terracotta/80 font-medium"
                 >
-                  Shopping List & Duplicate
+                  Shopping list
                 </Link>
               </div>
             </div>
@@ -380,26 +410,6 @@ function AuthenticatedDashboard() {
           {/* Recommended Meals Widget */}
           <RecommendedMealsCard />
 
-          {/* Placeholder: News & Tips */}
-          <div className="bg-card rounded-xl shadow-sm border border-border p-6">
-            <div className="flex items-center justify-between mb-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-cookbook-warm-gray/10 rounded-lg">
-                  <Newspaper className="w-5 h-5 text-cookbook-warm-gray" />
-                </div>
-                <h2 className="text-lg font-serif font-semibold text-foreground">
-                  Tips & News
-                </h2>
-              </div>
-              <span className="text-xs bg-cookbook-warm-gray/10 text-cookbook-warm-gray px-2 py-1 rounded-full font-medium">
-                Coming Soon
-              </span>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              Cooking tips, seasonal recipes, and updates from the Forkast
-              community.
-            </p>
-          </div>
         </div>
 
         {/* Share Modal */}

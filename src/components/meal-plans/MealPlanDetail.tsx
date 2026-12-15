@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { format, parseISO } from 'date-fns';
+import { format, parseISO, startOfWeek } from 'date-fns';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Share2 } from 'lucide-react';
@@ -89,7 +89,13 @@ export function MealPlanDetail({ mealPlanId }: { mealPlanId: string }) {
 
     setIsDuplicating(true);
     try {
-      const response = await fetch(`/api/meal-plans/${mealPlanId}/duplicate`, { method: 'POST' });
+      // Copies into the first week from this one that has no plan yet.
+      const fromWeekStart = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd');
+      const response = await fetch(`/api/meal-plans/${mealPlanId}/duplicate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fromWeekStart }),
+      });
       if (!response.ok) {
         if (response.status === 401) {
           throw new Error('Please log in to duplicate this meal plan');
@@ -97,8 +103,8 @@ export function MealPlanDetail({ mealPlanId }: { mealPlanId: string }) {
         throw new Error('Failed to duplicate meal plan');
       }
 
-      const payload = (await response.json()) as { mealPlanId: string };
-      toast.success('Meal plan duplicated');
+      const payload = (await response.json()) as { mealPlanId: string; weekStart: string };
+      toast.success(`Meal plan copied to the week of ${format(parseISO(payload.weekStart), 'd MMM')}`);
       router.push(`/meal-plans/${payload.mealPlanId}`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to duplicate meal plan');
@@ -148,14 +154,14 @@ export function MealPlanDetail({ mealPlanId }: { mealPlanId: string }) {
               <button
                 type="button"
                 onClick={() => setIsShareModalOpen(true)}
-                className="flex items-center gap-1 px-4 py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 transition-colors"
+                className="flex items-center gap-1 px-4 py-2 bg-primary text-white font-medium rounded-md hover:bg-primary/90 transition-colors"
               >
                 <Share2 className="w-4 h-4" />
                 Share
               </button>
               <Link
                 href={`/meal-plans/${mealPlanId}/shopping-list`}
-                className="px-4 py-2 bg-green-600 text-white font-medium rounded-md hover:bg-green-700 transition-colors"
+                className="px-4 py-2 bg-primary text-white font-medium rounded-md hover:bg-primary/90 transition-colors"
                 data-testid="shopping-list-button"
               >
                 Shopping List
@@ -188,7 +194,7 @@ export function MealPlanDetail({ mealPlanId }: { mealPlanId: string }) {
                 type="button"
                 onClick={handleDuplicate}
                 disabled={isDuplicating}
-                className="px-4 py-2 bg-blue-600 text-white font-medium rounded-md hover:bg-blue-700 disabled:bg-blue-400 disabled:cursor-not-allowed transition-colors"
+                className="px-4 py-2 bg-primary text-white font-medium rounded-md hover:bg-primary/90 disabled:bg-blue-400 disabled:cursor-not-allowed transition-colors"
                 data-testid="duplicate-meal-plan"
               >
                 {isDuplicating ? 'Duplicating...' : 'Duplicate'}

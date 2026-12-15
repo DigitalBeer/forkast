@@ -1,27 +1,27 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { logError } from '@/lib/logger';
+import { getSupabaseAdmin } from '@/lib/supabase/admin';
+import { parseIngredients } from '@/types/meal';
 
-function getSupabaseAdmin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.EDGE_SERVICE_ROLE_KEY!,
-  );
-}
+const UUID_REGEX =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: { token: string } },
 ) {
   try {
-    const supabase = getSupabaseAdmin();
     const { token } = params;
 
-    if (!token) {
-      return NextResponse.json({ error: 'Token is required' }, { status: 400 });
+    // share_token is a uuid; anything else can never match, so skip the DB.
+    if (!token || !UUID_REGEX.test(token)) {
+      return NextResponse.json({ error: 'Share not found' }, { status: 404 });
     }
 
-    // Find the share record by token
+    // Service role: anonymous visitors have no RLS access to plans/meals.
+    // Every query below is therefore scoped by hand.
+    const supabase = getSupabaseAdmin();
+
     const { data: share, error: shareError } = await supabase
       .from('meal_plan_shares')
       .select(
@@ -31,8 +31,10 @@ export async function GET(
         include_details,
         expires_at,
         created_at,
+        created_by,
         meal_plans!inner(
           id,
+          user_id,
           start_date,
           end_date,
           created_at
@@ -46,12 +48,21 @@ export async function GET(
       return NextResponse.json({ error: 'Share not found' }, { status: 404 });
     }
 
-    // Check if share has expired
     if (share.expires_at && new Date(share.expires_at) < new Date()) {
       return NextResponse.json({ error: 'Share has expired' }, { status: 410 });
     }
 
-    // Get planned meals for this meal plan
+    // Defense-in-depth: ensure the shared plan belongs to the user who created
+    // the share (even if RLS was bypassed or a legacy share row drifted).
+    const mealPlanData = Array.isArray(share.meal_plans)
+      ? share.meal_plans[0]
+      : share.meal_plans;
+    if (!mealPlanData || mealPlanData.user_id !== share.created_by) {
+      return NextResponse.json({ error: 'Share not found' }, { status: 404 });
+    }
+
+    // Only meals owned by the person who created the share are returned,
+    // even if the plan somehow references someone else's meal.
     const { data: plannedMeals, error: mealsError } = await supabase
       .from('planned_meals')
       .select(
@@ -61,6 +72,7 @@ export async function GET(
         meal_type,
         meals!inner(
           id,
+          user_id,
           name,
           description,
           ${share.include_details ? 'ingredients, instructions,' : ''}
@@ -70,6 +82,7 @@ export async function GET(
       `,
       )
       .eq('meal_plan_id', share.meal_plan_id)
+      .eq('meals.user_id', share.created_by)
       .order('planned_for_date')
       .order('meal_type');
 
@@ -82,9 +95,6 @@ export async function GET(
     }
 
     // Structure the response data (sanitized, no user PII)
-    const mealPlanData = Array.isArray(share.meal_plans)
-      ? share.meal_plans[0]
-      : share.meal_plans;
     const mealPlan = {
       id: mealPlanData.id,
       weekStartDate: mealPlanData.start_date,
@@ -121,7 +131,7 @@ export async function GET(
         tags: mealDetails.tags,
         ...(share.include_details
           ? {
-              ingredients: mealDetails.ingredients,
+              ingredients: parseIngredients(mealDetails.ingredients),
               instructions: mealDetails.instructions,
             }
           : {}),

@@ -1,4 +1,9 @@
 import { NextResponse } from 'next/server';
+import { getServiceRoleKey } from '@/lib/supabase/admin';
+
+// Must run per request: a build-time snapshot would freeze the checks (and
+// the Docker image is built without runtime secrets).
+export const dynamic = 'force-dynamic';
 
 /**
  * Health check endpoint for Docker container healthchecks.
@@ -19,7 +24,8 @@ export async function GET() {
 
   const checks = {
     supabase_url: !!process.env.NEXT_PUBLIC_SUPABASE_URL,
-    supabase_service_role: !!process.env.SUPABASE_SERVICE_ROLE_KEY,
+    // Needed for share links and the Stripe webhook.
+    supabase_service_role: !!getServiceRoleKey(),
   };
 
   const allHealthy = Object.values(checks).every(Boolean);

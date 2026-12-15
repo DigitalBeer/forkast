@@ -40,9 +40,9 @@ export default function MealTypeStep({ selected, onChange }: MealTypeStepProps) 
                     key={opt.id}
                     type="button"
                     onClick={() => toggle(key, opt.id)}
-                    className={`px-4 py-1.5 rounded-full text-sm font-medium border transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-green-500 ${
+                    className={`px-4 py-1.5 rounded-full text-sm font-medium border transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
                       isSelected
-                        ? 'bg-green-600 text-white border-green-600'
+                        ? 'bg-primary text-primary-foreground border-primary'
                         : 'bg-white text-gray-700 border-gray-300 hover:border-gray-400'
                     }`}
                   >

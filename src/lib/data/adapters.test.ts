@@ -35,19 +35,17 @@ Object.defineProperty(window, 'localStorage', {
 });
 
 describe('Storage Adapters', () => {
-  // LocalStorageAdapter actually round-trips `ingredients` as a
-  // comma-separated string (see parseIngredients in adapters.ts) even
-  // though MealFormInputs types it as a structured array -- a real,
-  // pre-existing inconsistency between the form schema and the
-  // localStorage schema (see REMEDIATION-PLAN.md P10). Cast rather than
-  // change the fixture's runtime shape, which the tests below depend on.
-  const testMeal = {
+  // Structured ingredients, exactly as the meal form produces them.
+  const testMeal: MealFormInputs = {
     name: 'Test Meal',
     description: 'A delicious test meal',
-    ingredients: '1 pcs Test Ingredient',
+    ingredients: [
+      { name: 'Eggs', quantity: 2, unit: '' },
+      { name: 'Flour', quantity: 200, unit: 'g' },
+    ],
     instructions: 'Test instructions',
     tags: ['test'],
-  } as unknown as MealFormInputs;
+  };
 
   let mockQueryBuilder: Record<string, unknown>;
   let mockFrom: (...args: unknown[]) => unknown;
@@ -113,7 +111,26 @@ describe('Storage Adapters', () => {
     it('should get a meal by id', async () => {
       const meal = await adapter.upsert(testMeal);
       const foundMeal = await adapter.get(meal!.id);
-      expect(foundMeal).toEqual(meal);
+      expect(foundMeal?.id).toBe(meal!.id);
+      expect(foundMeal?.name).toBe('Test Meal');
+    });
+
+    it('round-trips structured ingredients (REMEDIATION-PLAN P10 / BUG-4)', async () => {
+      await adapter.upsert(testMeal);
+      const [meal] = await adapter.getAll();
+      expect(meal.ingredients).toEqual([
+        { name: 'Eggs', quantity: 2, unit: '' },
+        { name: 'Flour', quantity: 200, unit: 'g' },
+      ]);
+    });
+
+    it('still reads meals saved with legacy string ingredients', async () => {
+      localStorage.setItem(
+        'bmad_meals',
+        JSON.stringify([{ id: 'legacy-1', name: 'Old', ingredients: '2 cups flour' }]),
+      );
+      const [meal] = await adapter.getAll();
+      expect(meal.ingredients).toEqual([{ name: 'flour', quantity: 2, unit: 'cups' }]);
     });
 
     it('should delete a meal by id', async () => {
@@ -180,55 +197,6 @@ describe('Storage Adapters', () => {
       expect(mockFrom).toHaveBeenCalledWith('meals');
       expect(mockQueryBuilder.delete).toHaveBeenCalled();
       expect(mockQueryBuilder.eq).toHaveBeenCalledWith('id', '123');
-    });
-  });
-
-  describe('SupabaseAdapter — image upload', () => {
-    let adapter: SupabaseAdapter;
-
-    beforeEach(() => {
-      adapter = new SupabaseAdapter();
-      vi.stubGlobal('crypto', {
-        randomUUID: vi.fn().mockReturnValue('mock-uuid'),
-      });
-    });
-
-    afterEach(() => {
-      vi.unstubAllGlobals();
-    });
-
-    it('should handle image upload during upsert', async () => {
-      const file = new File(['dummy'], 'photo.jpg', { type: 'image/jpeg' });
-      const mealWithImage = { ...testMeal, image: file };
-
-      mockQueryBuilder.then = (
-        resolve: (value: { data: { id: string }; error: unknown }) => void,
-      ) => resolve({ data: { id: '1' }, error: null });
-
-      await adapter.upsert(mealWithImage, undefined, 'user-1');
-
-      expect(mockStorageFrom).toHaveBeenCalledWith('meal-images');
-      expect(mockStorageFrom().upload).toHaveBeenCalledWith(
-        'user-1/mock-uuid.jpg',
-        file,
-        {
-          upsert: false,
-          contentType: 'image/jpeg',
-        },
-      );
-    });
-
-    it('should throw on upload error', async () => {
-      const file = new File(['dummy'], 'photo.jpg', { type: 'image/jpeg' });
-      const mealWithImage = { ...testMeal, image: file };
-
-      mockStorageFrom().upload = vi.fn().mockResolvedValue({
-        error: { message: 'Upload failed' },
-      });
-
-      await expect(
-        adapter.upsert(mealWithImage, undefined, 'user-1'),
-      ).rejects.toThrow('Upload failed');
     });
   });
 

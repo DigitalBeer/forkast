@@ -1,17 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
+import { logError } from '@/lib/logger';
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-    
-    // Get authenticated user via session (avoids rate-limiting getUser() calls)
-    const { data: { session }, error: authError } = await supabase.auth.getSession();
-    
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     const body = await req.json();
     const { mealName } = body;
@@ -37,14 +33,14 @@ export async function POST(req: NextRequest) {
       });
 
     if (insertError) {
-      console.error("[ERROR] Failed to dismiss recommendation:", insertError);
+      logError("[ERROR] Failed to dismiss recommendation", insertError);
       return NextResponse.json({ error: 'Failed to dismiss recommendation' }, { status: 500 });
     }
 
     return NextResponse.json({ success: true }, { status: 200 });
 
   } catch (error) {
-    console.error("[ERROR] in /api/recommendations/dismiss:", error);
+    logError("[ERROR] in /api/recommendations/dismiss", error);
     return NextResponse.json({ error: 'Error dismissing recommendation' }, { status: 500 });
   }
 }

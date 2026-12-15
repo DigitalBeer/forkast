@@ -33,14 +33,22 @@ function mockSelectChain(
   };
 }
 
-function mockUpsertChain(
+const MEAL_ID = '11111111-1111-4111-8111-111111111111';
+
+// update().eq('id').eq('user_id').select().maybeSingle() -- the edit path.
+function mockEditChain(
   data: unknown,
-  error: null | { code?: string; message: string },
+  error: null | { code?: string; message: string } = null,
 ) {
   return {
-    upsert: vi.fn().mockReturnValue({
-      select: vi.fn().mockReturnValue({
-        single: vi.fn().mockResolvedValue({ data, error }),
+    insert: vi.fn(),
+    update: vi.fn().mockReturnValue({
+      eq: vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({
+          select: vi.fn().mockReturnValue({
+            maybeSingle: vi.fn().mockResolvedValue({ data, error }),
+          }),
+        }),
       }),
     }),
   };
@@ -57,7 +65,7 @@ function mockProfileChain(data: unknown, error: null | { message: string } = nul
 }
 
 // Combined chain for the `meals` table on the create path: supports both the
-// free-tier count check (`select().eq()`) and the write (`upsert().select().single()`).
+// free-tier count check (`select().eq()`) and the write (`insert().select().single()`).
 function mockMealsCreateChain({
   count = 0,
   upsertData,
@@ -71,7 +79,7 @@ function mockMealsCreateChain({
     select: vi.fn().mockReturnValue({
       eq: vi.fn().mockResolvedValue({ count, error: null }),
     }),
-    upsert: vi.fn().mockReturnValue({
+    insert: vi.fn().mockReturnValue({
       select: vi.fn().mockReturnValue({
         single: vi.fn().mockResolvedValue({ data: upsertData, error: upsertError }),
       }),
@@ -222,7 +230,7 @@ describe('POST /api/meals', () => {
     expect(json.tags).toEqual(['vegan']);
   });
 
-  it('returns 500 on upsert error', async () => {
+  it('returns 500 on insert error', async () => {
     mockSupabase.auth.getSession.mockResolvedValue({
       data: { session: { user: { id: 'user-1' } } },
       error: null,
@@ -315,16 +323,14 @@ describe('POST /api/meals', () => {
       source_url: null,
     };
     const profileChain = mockProfileChain({ subscription_status: 'free' });
+    const editChain = mockEditChain(returnedMeal);
     mockSupabase.from.mockImplementation(
-      mockFromByTable(
-        { profiles: profileChain },
-        mockUpsertChain(returnedMeal, null),
-      ),
+      mockFromByTable({ profiles: profileChain }, editChain),
     );
 
     const req = new Request('http://localhost/api/meals', {
       method: 'POST',
-      body: JSON.stringify({ id: '42', name: 'Edited Meal' }),
+      body: JSON.stringify({ id: MEAL_ID, name: 'Edited Meal' }),
     });
     const response = await POST(
       req as unknown as import('next/server').NextRequest,
@@ -332,6 +338,74 @@ describe('POST /api/meals', () => {
     expect(response.status).toBe(200);
     // profiles should never be queried on the edit path
     expect(profileChain.select).not.toHaveBeenCalled();
+    expect(editChain.insert).not.toHaveBeenCalled();
+  });
+
+  it('returns 404 (and never inserts) when editing a meal the user does not own', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const editChain = mockEditChain(null);
+    mockSupabase.from.mockImplementation(
+      mockFromByTable({ profiles: mockProfileChain({ subscription_status: 'free' }) }, editChain),
+    );
+
+    const req = new Request('http://localhost/api/meals', {
+      method: 'POST',
+      body: JSON.stringify({ id: MEAL_ID, name: 'Sneaky' }),
+    });
+    const response = await POST(
+      req as unknown as import('next/server').NextRequest,
+    );
+    expect(response.status).toBe(404);
+    expect(editChain.insert).not.toHaveBeenCalled();
+  });
+
+  it('returns 400 for a malformed meal id', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const req = new Request('http://localhost/api/meals', {
+      method: 'POST',
+      body: JSON.stringify({ id: '999999', name: 'Sneaky' }),
+    });
+    const response = await POST(
+      req as unknown as import('next/server').NextRequest,
+    );
+    expect(response.status).toBe(400);
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+  });
+
+  it('stores ingredients as an array and drops non-http source URLs', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const chain = mockMealsCreateChain({ count: 0, upsertData: { id: MEAL_ID, name: 'X' } });
+    mockSupabase.from.mockImplementation(
+      mockFromByTable({ profiles: mockProfileChain({ subscription_status: 'free' }) }, chain),
+    );
+
+    const req = new Request('http://localhost/api/meals', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'X',
+        ingredients: [{ name: 'Eggs', quantity: 2, unit: '' }],
+        sourceUrl: 'javascript://%0aalert(1)',
+      }),
+    });
+    const response = await POST(
+      req as unknown as import('next/server').NextRequest,
+    );
+    expect(response.status).toBe(200);
+    const inserted = chain.insert.mock.calls[0][0];
+    expect(inserted.ingredients).toEqual([{ name: 'Eggs', quantity: 2, unit: '' }]);
+    expect(inserted.source_url).toBeNull();
   });
 });
 
@@ -341,7 +415,7 @@ function mockUpdateChain(data: unknown, error: null | { message: string }) {
       eq: vi.fn().mockReturnValue({
         eq: vi.fn().mockReturnValue({
           select: vi.fn().mockReturnValue({
-            single: vi.fn().mockResolvedValue({ data, error }),
+            maybeSingle: vi.fn().mockResolvedValue({ data, error }),
           }),
         }),
       }),
@@ -362,7 +436,7 @@ describe('PATCH /api/meals', () => {
 
     const req = new Request('http://localhost/api/meals', {
       method: 'PATCH',
-      body: JSON.stringify({ id: '42', image_url: null }),
+      body: JSON.stringify({ id: MEAL_ID, image_url: null }),
     });
     const response = await PATCH(
       req as unknown as import('next/server').NextRequest,
@@ -397,7 +471,7 @@ describe('PATCH /api/meals', () => {
     });
 
     const updatedMeal = {
-      id: 42,
+      id: MEAL_ID,
       name: 'Pasta',
       image_url: null,
       tags: [],
@@ -407,7 +481,7 @@ describe('PATCH /api/meals', () => {
 
     const req = new Request('http://localhost/api/meals', {
       method: 'PATCH',
-      body: JSON.stringify({ id: '42', image_url: null }),
+      body: JSON.stringify({ id: MEAL_ID, image_url: null }),
     });
     const response = await PATCH(
       req as unknown as import('next/server').NextRequest,
@@ -415,7 +489,7 @@ describe('PATCH /api/meals', () => {
     expect(response.status).toBe(200);
     const json = await response.json();
     expect(json.image_url).toBeNull();
-    expect(json.id).toBe('42');
+    expect(json.id).toBe(MEAL_ID);
   });
 
   it('returns 500 on database update error', async () => {
@@ -430,7 +504,7 @@ describe('PATCH /api/meals', () => {
 
     const req = new Request('http://localhost/api/meals', {
       method: 'PATCH',
-      body: JSON.stringify({ id: '42', image_url: null }),
+      body: JSON.stringify({ id: MEAL_ID, image_url: null }),
     });
     const response = await PATCH(
       req as unknown as import('next/server').NextRequest,
@@ -446,7 +520,7 @@ describe('PATCH /api/meals', () => {
     });
 
     const updatedMeal = {
-      id: 42,
+      id: MEAL_ID,
       name: 'Pasta',
       image_url: null,
       tags: [],
@@ -458,7 +532,7 @@ describe('PATCH /api/meals', () => {
     const req = new Request('http://localhost/api/meals', {
       method: 'PATCH',
       // Only id and image_url — no name
-      body: JSON.stringify({ id: '42', image_url: null }),
+      body: JSON.stringify({ id: MEAL_ID, image_url: null }),
     });
     const response = await PATCH(
       req as unknown as import('next/server').NextRequest,

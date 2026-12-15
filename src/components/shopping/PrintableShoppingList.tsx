@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { parseISO } from 'date-fns';
 import type { ShoppingListItem } from '@/lib/shopping/aggregate';
 
 interface MealPlanDetails {
@@ -36,13 +37,13 @@ const CATEGORY_LABELS: Record<string, string> = {
 export function PrintableShoppingList({
     mealPlan,
     needToBuyItems,
-    alreadyHaveItems,
+    alreadyHaveItems: _alreadyHaveItems,
 }: PrintableShoppingListProps) {
     if (!mealPlan) return null;
 
     const formatDateRange = () => {
-        const start = new Date(mealPlan.startDate);
-        const end = new Date(mealPlan.endDate);
+        const start = parseISO(mealPlan.startDate);
+        const end = parseISO(mealPlan.endDate);
         const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
         return `${start.toLocaleDateString('en-US', options)} - ${end.toLocaleDateString('en-US', { ...options, year: 'numeric' })}`;
     };
@@ -58,8 +59,8 @@ export function PrintableShoppingList({
         return groups;
     };
 
-    const allItems = [...needToBuyItems, ...alreadyHaveItems];
-    const itemsByCategory = groupByCategory(allItems);
+    // Only print items the user still needs to buy (exclude staples & already-have).
+    const itemsByCategory = groupByCategory(needToBuyItems);
     const sortedCategories = CATEGORY_ORDER.filter((cat) => itemsByCategory[cat]?.length > 0);
 
     // Get all meals grouped by meal type
@@ -73,7 +74,7 @@ export function PrintableShoppingList({
 
     sortedDates.forEach((date) => {
         const dayMeals = mealPlan.meals[date];
-        const dateObj = new Date(date);
+        const dateObj = parseISO(date);
         const dayName = dateObj.toLocaleDateString('en-US', { weekday: 'short' });
 
         ['Breakfast', 'Lunch', 'Dinner'].forEach((mealType) => {
@@ -215,7 +216,7 @@ export function PrintableShoppingList({
 
                 {/* Footer */}
                 <div style={{ marginTop: '12px', paddingTop: '6px', borderTop: '1px solid #ccc', fontSize: '7pt', color: '#666', pageBreakInside: 'avoid' }}>
-                    <p style={{ margin: 0 }}>Shopping List | Total items: {allItems.length}</p>
+                    <p style={{ margin: 0 }}>Shopping List | Total items: {needToBuyItems.length}</p>
                 </div>
             </div>
         </div>

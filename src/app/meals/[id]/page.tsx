@@ -3,10 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuthStore } from '@/store/auth';
-import { getMeal } from '@/lib/data/meals';
+import { getMeal, markMealCooked } from '@/lib/data/meals';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, Edit, Trash2, Loader2 } from 'lucide-react';
+import { ArrowLeft, Edit, Trash2, Loader2, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { MealImage } from '@/components/meals/MealImage';
 import { formatDistanceToNow } from 'date-fns';
@@ -14,59 +14,68 @@ import { useImageUpload } from '@/hooks/useImageUpload';
 import { toast } from 'sonner';
 import { PaperPage } from '@/components/layout/PaperPage';
 
-import type { Meal, Ingredient } from '@/types/meal';
+import { parseIngredients, type Meal } from '@/types/meal';
+import { isHttpUrl } from '@/lib/utils';
 
 export default function MealDetailPage() {
   const router = useRouter();
   const params = useParams<{ id: string }>();
-  const { user } = useAuthStore();
+  const { user, loading: authLoading } = useAuthStore();
 
   const [meal, setMeal] = useState<Meal | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [removeImageLoading, setRemoveImageLoading] = useState(false);
+  const [markingCooked, setMarkingCooked] = useState(false);
 
-  // Helper function to normalize ingredients
-  const normalizeIngredients = (
-    ingredients: Ingredient[] | string | undefined,
-  ): Ingredient[] => {
-    if (!ingredients) return [];
-
-    if (typeof ingredients === 'string') {
-      try {
-        return JSON.parse(ingredients);
-      } catch {
-        return [];
-      }
+  const handleCooked = async () => {
+    if (!meal) return;
+    setMarkingCooked(true);
+    const result = await markMealCooked(meal.id, { source: 'meal-page' });
+    setMarkingCooked(false);
+    if (result.success) {
+      setMeal({
+        ...meal,
+        last_prepared: new Date().toISOString(),
+        usage_count: (meal.usage_count ?? 0) + 1,
+      });
+      toast.success(`Marked "${meal.name}" as cooked today`);
+    } else {
+      toast.error(result.error ?? 'Failed to mark meal as cooked');
     }
-
-    if (Array.isArray(ingredients)) {
-      return ingredients;
-    }
-
-    return [];
   };
 
   // Fetch meal data
   useEffect(() => {
-    async function fetchMeal() {
-      if (!params?.id) return;
+    // Wait until AuthProvider knows whether we're signed in: before that,
+    // `user` is unknown and the lookup would go to the wrong store.
+    if (!params?.id || authLoading) return;
+    let cancelled = false;
+
+    async function fetchMeal(id: string) {
       setLoading(true);
+      setError(null);
       try {
-        const response = await getMeal(params.id, !!user);
+        const response = await getMeal(id, !!user);
+        if (cancelled) return;
         if (response.success && response.data) {
           setMeal(response.data as Meal);
         } else {
-          throw new Error(response.error || 'Failed to fetch meal data');
+          setMeal(null);
+          setError(response.success ? null : response.error || 'Failed to fetch meal data');
         }
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'Failed to load meal');
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Failed to load meal');
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     }
-    fetchMeal();
-  }, [params?.id, user]);
+    fetchMeal(params.id);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [params?.id, user, authLoading]);
 
   const { deleteImage } = useImageUpload();
 
@@ -123,12 +132,20 @@ export default function MealDetailPage() {
             <ArrowLeft className="w-4 h-4 mr-2" />
             Back
           </Button>
-          <Link href={`/meals/${meal.id}/edit`}>
-            <Button>
-              <Edit className="w-4 h-4 mr-2" />
-              Edit Meal
-            </Button>
-          </Link>
+          <div className="flex flex-wrap gap-2 justify-end">
+            {user && (
+              <Button variant="outline" onClick={handleCooked} disabled={markingCooked}>
+                <CheckCircle2 className="w-4 h-4 mr-2" />
+                {markingCooked ? 'Saving...' : 'Cooked today'}
+              </Button>
+            )}
+            <Link href={`/meals/${meal.id}/edit`}>
+              <Button>
+                <Edit className="w-4 h-4 mr-2" />
+                Edit Meal
+              </Button>
+            </Link>
+          </div>
         </div>
 
         {/* Content */}
@@ -187,12 +204,12 @@ export default function MealDetailPage() {
                   <p className="text-gray-700 mb-4">{meal.description}</p>
                 )}
 
-                {meal.sourceUrl && (
+                {isHttpUrl(meal.sourceUrl) && (
                   <a
                     href={meal.sourceUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-blue-600 hover:text-blue-800 text-sm"
+                    className="text-primary hover:text-primary/80 text-sm"
                   >
                     View Recipe Source
                   </a>
@@ -217,7 +234,7 @@ export default function MealDetailPage() {
 
           {/* Ingredients */}
           {(() => {
-            const normalizedIngredients = normalizeIngredients(
+            const normalizedIngredients = parseIngredients(
               meal.ingredients,
             );
             return (

@@ -150,4 +150,59 @@ describe('GET /api/shopping-list', () => {
     expect(json.items).toBeDefined();
     expect(json.items.length).toBeGreaterThan(0);
   });
+
+  it('returns 400 when mealPlanId is a non-integer decimal', async () => {
+    const req = createRequest('http://localhost/api/shopping-list?mealPlanId=1.5');
+    const response = await GET(req);
+    expect(response.status).toBe(400);
+  });
+
+  it('multiplies ingredients when the same meal is planned multiple times', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const planData = { id: 1, user_id: 'user-1', start_date: '2024-01-01', end_date: '2024-01-07' };
+    // Same meal (id 10) planned 3 times in the week
+    const plannedMeals = [{ meal_id: 10 }, { meal_id: 10 }, { meal_id: 10 }];
+    const meals = [
+      { id: 10, name: 'Oatmeal', ingredients: [{ name: 'oats', quantity: 50, unit: 'g' }], user_id: 'user-1' },
+    ];
+
+    let callCount = 0;
+    mockSupabase.from.mockImplementation(() => {
+      callCount++;
+      if (callCount === 1) {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({ data: planData, error: null }),
+            }),
+          }),
+        };
+      }
+      if (callCount === 2) {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({ data: plannedMeals, error: null }),
+          }),
+        };
+      }
+      return {
+        select: vi.fn().mockReturnValue({
+          in: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({ data: meals, error: null }),
+          }),
+        }),
+      };
+    });
+
+    const req = createRequest('http://localhost/api/shopping-list?mealPlanId=1');
+    const response = await GET(req);
+    const json = await response.json();
+    expect(response.status).toBe(200);
+    expect(json.items).toHaveLength(1);
+    expect(json.items[0]).toMatchObject({ name: 'oats', quantity: 150, unit: 'g' });
+  });
 });

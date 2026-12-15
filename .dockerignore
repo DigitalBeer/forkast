@@ -31,11 +31,27 @@ e2e/
 **/*.spec.ts
 **/*.spec.tsx
 
-# Development-only tooling
+# Development-only tooling (local AI-assistant folders included -- they are
+# not needed to build and can hold local config)
 docs/
 _bmad/
 _bmad-output/
 scripts/
+web-bundles/
+.agent/
+.agents/
+.claude/
+.pi/
+.pi-orchestrator/
+.switchboard/
+.zencoder/
+.swc/
+.ruff_cache/
+claude.md
+CLAUDE.md
+.mcp.json
+nul
+tsconfig.tsbuildinfo
 
 # Miscellaneous
 *.md

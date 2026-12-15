@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { requireUser } from '@/lib/supabase/require-user';
 import { scrapeRecipe, ScrapingErrorCode, ScrapingErrorMessages } from '@/lib/scraping/recipe-scraper';
+import { logError } from '@/lib/logger';
 
 /**
  * POST /api/recipes/scrape
@@ -8,18 +9,10 @@ import { scrapeRecipe, ScrapingErrorCode, ScrapingErrorMessages } from '@/lib/sc
  */
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServerClient();
-
-    // Check authentication
-    const {
-      data: { session },
-      error: authError,
-    } = await supabase.auth.getSession();
-
-    if (authError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
-    const user = session.user;
 
     // Check premium subscription status
     const { data: profile } = await supabase
@@ -77,7 +70,7 @@ export async function POST(req: NextRequest) {
       { status: 200 }
     );
   } catch (error) {
-    console.error('Error in POST /api/recipes/scrape:', error);
+    logError('Error in POST /api/recipes/scrape', error);
     return NextResponse.json(
       {
         error: error instanceof Error ? error.message : 'Internal server error',

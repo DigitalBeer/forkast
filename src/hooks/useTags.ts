@@ -36,7 +36,13 @@ export function useTags() {
     setError(null);
     try {
       const sb = createClient();
-      const { data, error } = await sb.from("tags").select("id, name").order("name");
+      // Scope to the user explicitly as well as via RLS (tags had no RLS before
+      // migration 20261008000002 and were readable by everyone).
+      const { data, error } = await sb
+        .from("tags")
+        .select("id, name")
+        .eq("user_id", user.id)
+        .order("name");
       if (error) throw error;
       
       setServerTags(data || []);

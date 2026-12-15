@@ -57,6 +57,19 @@ describe("default-staples", () => {
       expect(isStapleIngredient("extra virgin olive oil", DEFAULT_STAPLES)).toBe(true);
     });
 
+    it("does not match fresh ingredients that merely share a word", () => {
+      expect(isStapleIngredient("onion", DEFAULT_STAPLES)).toBe(false);
+      expect(isStapleIngredient("Onions", DEFAULT_STAPLES)).toBe(false);
+      expect(isStapleIngredient("rice noodles", DEFAULT_STAPLES)).toBe(false);
+      expect(isStapleIngredient("red pepper", DEFAULT_STAPLES)).toBe(false);
+    });
+
+    it("leaves fresh food (eggs, milk, butter) off the defaults", () => {
+      expect(isStapleIngredient("eggs", DEFAULT_STAPLES)).toBe(false);
+      expect(isStapleIngredient("milk", DEFAULT_STAPLES)).toBe(false);
+      expect(isStapleIngredient("butter", DEFAULT_STAPLES)).toBe(false);
+    });
+
     it("should return false for non-staple ingredients", () => {
       expect(isStapleIngredient("chicken breast", DEFAULT_STAPLES)).toBe(false);
       expect(isStapleIngredient("broccoli", DEFAULT_STAPLES)).toBe(false);
@@ -93,7 +106,6 @@ describe("default-staples", () => {
       expect(grouped).toHaveProperty("spices");
       expect(grouped).toHaveProperty("oils");
       expect(grouped).toHaveProperty("grains");
-      expect(grouped).toHaveProperty("dairy");
       expect(grouped).toHaveProperty("condiments");
       expect(grouped).toHaveProperty("other");
     });

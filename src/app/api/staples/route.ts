@@ -1,29 +1,28 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { requireUser } from "@/lib/supabase/require-user";
+import { logError } from "@/lib/logger";
 import { type Staple } from "@/lib/data/default-staples";
+
+export const dynamic = 'force-dynamic';
+
+// Must match the CHECK constraint on user_staples.category.
+const STAPLE_CATEGORIES = ["spices", "oils", "grains", "dairy", "condiments", "other"];
+
+/** PostgREST `in` list literal: ("a","b") with embedded quotes escaped. */
+function toInList(values: string[]): string {
+  return `(${values.map(v => `"${v.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`).join(",")})`;
+}
 
 /**
  * GET /api/staples - Fetch user's pantry staples
  */
 export async function GET() {
-  const requestId =
-    (globalThis.crypto as Crypto | undefined)?.randomUUID?.() ??
-    `req-${Date.now()}`;
-
   try {
-    const supabase = await createSupabaseServerClient();
-
-    // Auth check
-    const {
-      data: { session },
-      error: userError,
-    } = await supabase.auth.getSession();
-    if (userError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const user = session.user;
 
-    // Fetch user's staples
     const { data: staples, error: staplesError } = await supabase
       .from("user_staples")
       .select("id, ingredient_text, category, created_at")
@@ -31,20 +30,12 @@ export async function GET() {
       .order("ingredient_text", { ascending: true });
 
     if (staplesError) {
-      console.error(`[${requestId}] Error fetching staples:`, staplesError);
-      return NextResponse.json(
-        { error: "Failed to fetch staples", requestId },
-        { status: 500 }
-      );
+      logError("GET /api/staples", staplesError);
+      return NextResponse.json({ error: "Failed to fetch staples" }, { status: 500 });
     }
 
-    // If no staples found, return empty array (frontend will use defaults)
-    if (!staples || staples.length === 0) {
-      return NextResponse.json({ staples: [], count: 0 }, { status: 200 });
-    }
-
-    // Transform to Staple format
-    const formattedStaples: Staple[] = staples.map((s) => ({
+    // No staples yet: return empty (the frontend falls back to defaults).
+    const formattedStaples: Staple[] = (staples ?? []).map((s) => ({
       id: `db-${s.id}`,
       name: s.ingredient_text,
       category: s.category || "other",
@@ -55,38 +46,26 @@ export async function GET() {
       { status: 200 }
     );
   } catch (error) {
-    console.error(`[${requestId}] Unexpected error in GET /api/staples:`, error);
-    return NextResponse.json(
-      { error: "Internal Server Error", requestId },
-      { status: 500 }
-    );
+    logError("GET /api/staples", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
 
 /**
- * POST /api/staples - Save user's pantry staples (replaces all existing)
+ * POST /api/staples - Replace the user's staples with the given list.
+ *
+ * Upserts the new list first and only then removes staples that are no
+ * longer in it, so a failed write never leaves the user with nothing.
  */
 export async function POST(req: NextRequest) {
-  const requestId =
-    (globalThis.crypto as Crypto | undefined)?.randomUUID?.() ??
-    `req-${Date.now()}`;
-
   try {
-    const supabase = await createSupabaseServerClient();
-
-    // Auth check
-    const {
-      data: { session },
-      error: userError,
-    } = await supabase.auth.getSession();
-    if (userError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const user = session.user;
 
-    // Parse request body
-    const body = await req.json();
-    const { staples } = body as { staples: Staple[] };
+    const body = (await req.json().catch(() => null)) as { staples?: unknown } | null;
+    const staples = body?.staples;
 
     if (!Array.isArray(staples)) {
       return NextResponse.json(
@@ -95,60 +74,51 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validate staples
-    const validatedStaples = staples.filter(
-      (s) =>
-        s &&
-        typeof s.name === "string" &&
-        s.name.trim().length > 0 &&
-        typeof s.category === "string"
-    );
-
-    // Delete existing staples for user
-    const { error: deleteError } = await supabase
-      .from("user_staples")
-      .delete()
-      .eq("user_id", user.id);
-
-    if (deleteError) {
-      console.error(`[${requestId}] Error deleting existing staples:`, deleteError);
-      return NextResponse.json(
-        { error: "Failed to update staples", requestId },
-        { status: 500 }
-      );
+    // Normalise and dedupe by name (ingredient_text is unique per user).
+    const byName = new Map<string, string>();
+    for (const s of staples as Array<Partial<Staple>>) {
+      if (!s || typeof s.name !== "string") continue;
+      const name = s.name.toLowerCase().trim();
+      if (!name || byName.has(name)) continue;
+      const category =
+        typeof s.category === "string" && STAPLE_CATEGORIES.includes(s.category)
+          ? s.category
+          : "other";
+      byName.set(name, category);
     }
 
-    // Insert new staples if any
-    if (validatedStaples.length > 0) {
-      const insertData = validatedStaples.map((s) => ({
-        user_id: user.id,
-        ingredient_text: s.name.toLowerCase().trim(),
-        category: s.category,
-      }));
+    const rows = [...byName].map(([ingredient_text, category]) => ({
+      user_id: user.id,
+      ingredient_text,
+      category,
+    }));
 
-      const { error: insertError } = await supabase
+    if (rows.length > 0) {
+      const { error: upsertError } = await supabase
         .from("user_staples")
-        .insert(insertData);
+        .upsert(rows, { onConflict: "user_id,ingredient_text" });
 
-      if (insertError) {
-        console.error(`[${requestId}] Error inserting staples:`, insertError);
-        return NextResponse.json(
-          { error: "Failed to save staples", requestId },
-          { status: 500 }
-        );
+      if (upsertError) {
+        logError("POST /api/staples (upsert)", upsertError);
+        return NextResponse.json({ error: "Failed to save staples" }, { status: 500 });
       }
     }
 
-    return NextResponse.json(
-      { success: true, count: validatedStaples.length },
-      { status: 200 }
-    );
+    let removeQuery = supabase.from("user_staples").delete().eq("user_id", user.id);
+    if (rows.length > 0) {
+      removeQuery = removeQuery.not("ingredient_text", "in", toInList([...byName.keys()]));
+    }
+    const { error: deleteError } = await removeQuery;
+
+    if (deleteError) {
+      logError("POST /api/staples (delete)", deleteError);
+      return NextResponse.json({ error: "Failed to update staples" }, { status: 500 });
+    }
+
+    return NextResponse.json({ success: true, count: rows.length }, { status: 200 });
   } catch (error) {
-    console.error(`[${requestId}] Unexpected error in POST /api/staples:`, error);
-    return NextResponse.json(
-      { error: "Internal Server Error", requestId },
-      { status: 500 }
-    );
+    logError("POST /api/staples", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }
 
@@ -156,58 +126,31 @@ export async function POST(req: NextRequest) {
  * DELETE /api/staples - Delete a specific staple by ingredient text
  */
 export async function DELETE(req: NextRequest) {
-  const requestId =
-    (globalThis.crypto as Crypto | undefined)?.randomUUID?.() ??
-    `req-${Date.now()}`;
-
   try {
-    const supabase = await createSupabaseServerClient();
-
-    // Auth check
-    const {
-      data: { session },
-      error: userError,
-    } = await supabase.auth.getSession();
-    if (userError || !session?.user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const user = session.user;
 
-    // Get ingredient from query params
-    const url = new URL(req.url);
-    const ingredient = url.searchParams.get("ingredient");
-
+    const ingredient = new URL(req.url).searchParams.get("ingredient");
     if (!ingredient) {
-      return NextResponse.json(
-        { error: "Missing ingredient parameter" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Missing ingredient parameter" }, { status: 400 });
     }
 
-    // Delete the staple
     const { error: deleteError, count } = await supabase
       .from("user_staples")
-      .delete()
+      .delete({ count: "exact" })
       .eq("user_id", user.id)
       .eq("ingredient_text", ingredient.toLowerCase().trim());
 
     if (deleteError) {
-      console.error(`[${requestId}] Error deleting staple:`, deleteError);
-      return NextResponse.json(
-        { error: "Failed to delete staple", requestId },
-        { status: 500 }
-      );
+      logError("DELETE /api/staples", deleteError);
+      return NextResponse.json({ error: "Failed to delete staple" }, { status: 500 });
     }
 
-    return NextResponse.json(
-      { success: true, deleted: count || 0 },
-      { status: 200 }
-    );
+    return NextResponse.json({ success: true, deleted: count || 0 }, { status: 200 });
   } catch (error) {
-    console.error(`[${requestId}] Unexpected error in DELETE /api/staples:`, error);
-    return NextResponse.json(
-      { error: "Internal Server Error", requestId },
-      { status: 500 }
-    );
+    logError("DELETE /api/staples", error);
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

@@ -53,15 +53,26 @@ function createJsonRequest(
   } as unknown as import('next/server').NextRequest;
 }
 
-function createMockFile(type: string, size: number, name = 'test.jpg'): File {
-  const content = 'x'.repeat(size);
-  const blob = new Blob([content], { type });
-  const file = new File([blob], name, { type });
+const MAGIC_BYTES: Record<string, number[]> = {
+  'image/jpeg': [0xff, 0xd8, 0xff, 0xe0],
+  'image/png': [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
+  // "RIFF" + size + "WEBP"
+  'image/webp': [0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50],
+};
+
+function createMockFile(
+  type: string,
+  size: number,
+  name = 'test.jpg',
+  magic: number[] = MAGIC_BYTES[type] ?? [],
+): File {
+  const bytes = new Uint8Array(size).fill(0x78);
+  bytes.set(magic.slice(0, size));
+  const file = new File([bytes], name, { type });
   // Ensure arrayBuffer is available (jsdom may not polyfill it on File/Blob)
   if (!(file as unknown as Record<string, unknown>).arrayBuffer) {
-    const buffer = new TextEncoder().encode(content).buffer;
     Object.defineProperty(file, 'arrayBuffer', {
-      value: () => Promise.resolve(buffer),
+      value: () => Promise.resolve(bytes.buffer),
     });
   }
   return file;
@@ -170,6 +181,17 @@ describe('POST /api/upload/meal-image', () => {
     const json = await response.json();
     expect(response.status).toBe(500);
     expect(json.error).toBeDefined();
+  });
+
+  it('returns 400 when the bytes are not really an image of the claimed type', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-123' } } },
+      error: null,
+    });
+    const file = createMockFile('image/jpeg', 1024, 'fake.jpg', [0x3c, 0x68, 0x74, 0x6d]); // "<htm"
+    const response = await POST(createFormDataRequest(file));
+    expect(mockStorageUpload).not.toHaveBeenCalled();
+    expect(response.status).toBe(400);
   });
 
   it('returns 400 when no file is provided', async () => {

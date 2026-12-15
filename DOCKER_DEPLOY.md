@@ -39,7 +39,6 @@ No Docker Hub account needed — we transfer the image directly to Unraid via a 
 | `NEXT_PUBLIC_SENTRY_DSN` | **Build** | Sentry → Settings → Client Keys (DSN) |
 | `NEXT_PUBLIC_APP_URL` | **Build** | `http://<unraid-ip>:3000` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Runtime | Supabase → Settings → API → `service_role` key |
-| `EDGE_SERVICE_ROLE_KEY` | Runtime | (same as above) |
 | `STRIPE_SECRET_KEY` | Runtime | Stripe dashboard → Developers → API keys |
 | `STRIPE_PRICE_ID` | Runtime | Stripe dashboard → Products |
 | `STRIPE_WEBHOOK_SECRET` | Runtime | Stripe dashboard → Developers → Webhooks |
@@ -184,7 +183,6 @@ You should see: `Loaded image: meal-planner:latest`
 |---|---|
 | `NODE_ENV` | `production` |
 | `SUPABASE_SERVICE_ROLE_KEY` | *(your service role key)* |
-| `EDGE_SERVICE_ROLE_KEY` | *(same value as above)* |
 | `STRIPE_SECRET_KEY` | *(your Stripe secret key)* |
 | `STRIPE_PRICE_ID` | *(your Stripe price ID)* |
 | `STRIPE_WEBHOOK_SECRET` | *(your Stripe webhook secret)* |
