@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/supabase/require-user';
 import { logError } from '@/lib/logger';
-import {
-  ISO_DATE_REGEX,
-  saveWeekPlan,
-  type PlannedMealInput,
-} from '@/lib/meal-plan/save-plan';
+import { saveWeekPlan, type PlannedMealInput } from '@/lib/meal-plan/save-plan';
+import { isValidIsoDate } from '@/lib/validation/api';
 
 interface SaveMealPlanRequest {
   startDate: string; // ISO date string
   endDate: string; // ISO date string
+  recordHistory?: boolean;
   meals: {
     [date: string]: {
       breakfast?: { id: string; name: string };
@@ -21,21 +19,26 @@ interface SaveMealPlanRequest {
 
 export async function POST(req: NextRequest) {
   try {
-    const body = (await req.json()) as Partial<SaveMealPlanRequest>;
+    const raw = (await req.json().catch(() => null)) as Partial<SaveMealPlanRequest> | null;
+    if (!raw || typeof raw !== 'object') {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+    const body = raw;
     const { startDate, endDate, meals } = body;
 
     if (
       typeof startDate !== 'string' ||
       typeof endDate !== 'string' ||
-      !ISO_DATE_REGEX.test(startDate) ||
-      !ISO_DATE_REGEX.test(endDate)
+      !isValidIsoDate(startDate) ||
+      !isValidIsoDate(endDate) ||
+      startDate > endDate
     ) {
       return NextResponse.json(
         { error: 'startDate and endDate are required (YYYY-MM-DD)' },
         { status: 400 },
       );
     }
-    if (meals !== undefined && (typeof meals !== 'object' || meals === null)) {
+    if (meals !== undefined && (typeof meals !== 'object' || meals === null || Array.isArray(meals))) {
       return NextResponse.json({ error: 'Invalid meals' }, { status: 400 });
     }
 
@@ -46,7 +49,7 @@ export async function POST(req: NextRequest) {
 
     const plannedMeals: PlannedMealInput[] = [];
     for (const [date, dayMeals] of Object.entries(meals ?? {})) {
-      if (!ISO_DATE_REGEX.test(date) || !dayMeals) continue;
+      if (!isValidIsoDate(date) || !dayMeals) continue;
       for (const mealType of ['breakfast', 'lunch', 'dinner'] as const) {
         const mealId = dayMeals[mealType]?.id;
         if (mealId) {
@@ -93,12 +96,21 @@ export async function POST(req: NextRequest) {
     }
 
     // One plan per week: saving a week that already has a plan overwrites it.
-    const { planId, created } = await saveWeekPlan(
-      supabase,
-      user.id,
-      { startDate, endDate },
-      plannedMeals,
-    );
+    const { planId, created } =
+      body.recordHistory === true
+        ? await saveWeekPlan(
+            supabase,
+            user.id,
+            { startDate, endDate },
+            plannedMeals,
+            { recordHistory: true },
+          )
+        : await saveWeekPlan(
+            supabase,
+            user.id,
+            { startDate, endDate },
+            plannedMeals,
+          );
 
     return NextResponse.json(
       {

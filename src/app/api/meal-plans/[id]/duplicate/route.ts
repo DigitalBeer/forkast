@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { requireUser } from '@/lib/supabase/require-user';
 import { logError } from '@/lib/logger';
+import { saveWeekPlan, type PlannedMealInput } from '@/lib/meal-plan/save-plan';
 import {
-  ISO_DATE_REGEX,
-  saveWeekPlan,
-  type PlannedMealInput,
-} from '@/lib/meal-plan/save-plan';
+  duplicatePlanSchema,
+  parseJsonBody,
+  parsePositiveIntId,
+} from '@/lib/validation/api';
 
 // How far ahead to look for a week without a plan.
 const MAX_WEEKS_AHEAD = 52;
@@ -28,21 +29,19 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const sourcePlanId = Number.parseInt(params.id, 10);
-    if (!Number.isFinite(sourcePlanId)) {
+    const sourcePlanId = parsePositiveIntId(params.id);
+    if (sourcePlanId === null) {
       return NextResponse.json({ error: 'Invalid meal plan id' }, { status: 400 });
     }
 
-    const body = (await req.json().catch(() => ({}))) as { fromWeekStart?: unknown };
-    if (
-      typeof body.fromWeekStart !== 'string' ||
-      !ISO_DATE_REGEX.test(body.fromWeekStart)
-    ) {
+    const parsed = await parseJsonBody(req, duplicatePlanSchema);
+    if (!parsed.ok) {
       return NextResponse.json(
         { error: 'fromWeekStart is required (YYYY-MM-DD)' },
         { status: 400 },
       );
     }
+    const body = parsed.data;
 
     const { data: sourcePlan, error: sourcePlanError } = await supabase
       .from('meal_plans')

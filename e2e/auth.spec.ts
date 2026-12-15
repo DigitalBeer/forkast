@@ -112,9 +112,10 @@ test.describe('Authentication', () => {
     // Verify page heading
     await expect(page.getByRole('heading', { name: /create an account/i })).toBeVisible();
     
-    // Verify form fields (signup form uses type selectors, not id)
-    await expect(page.locator('input[type="email"]')).toBeVisible();
-    await expect(page.locator('input[type="password"]')).toBeVisible();
+    // Verify form fields
+    await expect(page.locator('#signup-email')).toBeVisible();
+    await expect(page.locator('#signup-password')).toBeVisible();
+    await expect(page.locator('#signup-confirm-password')).toBeVisible();
     
     // Verify submit button
     await expect(page.getByRole('button', { name: /sign up/i })).toBeVisible();
@@ -147,8 +148,9 @@ test.describe('Authentication', () => {
     await page.goto('/signup');
     
     // Enter invalid email
-    await page.locator('input[type="email"]').fill('notanemail');
-    await page.locator('input[type="password"]').fill('ValidPassword123!');
+    await page.locator('#signup-email').fill('notanemail');
+    await page.locator('#signup-password').fill('ValidPassword123!');
+    await page.locator('#signup-confirm-password').fill('ValidPassword123!');
     
     // Try to submit — browser blocks due to HTML5 email validation
     await page.getByRole('button', { name: /sign up/i }).click();
@@ -161,15 +163,19 @@ test.describe('Authentication', () => {
     await page.goto('/signup');
     
     // Enter weak password
-    await page.locator('input[type="email"]').fill('test@example.com');
-    await page.locator('input[type="password"]').fill('123');
+    await page.locator('#signup-email').fill('test@example.com');
+    await page.locator('#signup-password').fill('123');
+    await page.locator('#signup-confirm-password').fill('123');
     
     // Try to submit
     await page.getByRole('button', { name: /sign up/i }).click();
     
-    // Supabase returns an error for weak passwords
-    const passwordError = page.getByText(/password|too short|at least/i);
-    await expect(passwordError).toBeVisible({ timeout: 10000 });
+    // Verify client-side length guard / hint keeps user on signup page
+    await expect(page.locator('#signup-password')).toHaveAttribute('minlength', '8');
+    await expect(page).toHaveURL(/\/signup/);
+    await expect(page.getByText(/at least 8 characters/i).first()).toBeVisible({
+      timeout: 10000,
+    });
   });
 
   test('signup with valid credentials shows success', async ({ page }) => {
@@ -180,8 +186,9 @@ test.describe('Authentication', () => {
     const testEmail = `test+${timestamp}@example.com`;
     
     // Fill form
-    await page.locator('input[type="email"]').fill(testEmail);
-    await page.locator('input[type="password"]').fill('SecurePassword123!');
+    await page.locator('#signup-email').fill(testEmail);
+    await page.locator('#signup-password').fill('SecurePassword123!');
+    await page.locator('#signup-confirm-password').fill('SecurePassword123!');
     
     // Submit
     await page.getByRole('button', { name: /sign up/i }).click();
@@ -251,25 +258,17 @@ test.describe('Authentication', () => {
     // Wait for successful login
     await expect(page).not.toHaveURL(/\/login/, { timeout: 15000 });
     
-    // Find and click logout button
-    // This might be in a menu or profile dropdown
-    const logoutButton = page.getByRole('button', { name: /log out|sign out/i }).or(
-      page.getByRole('link', { name: /log out|sign out/i })
-    );
-    
-    // Open profile menu if needed
-    const profileButton = page.getByRole('button', { name: /profile|account|menu/i });
-    if (await profileButton.isVisible()) {
-      await profileButton.click();
-    }
-    
-    // Click logout
-    if (await logoutButton.isVisible()) {
-      await logoutButton.click();
-      
-      // Verify redirect to login
-      await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
-    }
+    // Open profile menu dropdown and click logout menuitem
+    const profileButton = page.getByTestId('profile-menu-button');
+    await expect(profileButton).toBeVisible({ timeout: 10000 });
+    await profileButton.click();
+
+    const logoutButton = page.getByTestId('logout-button');
+    await expect(logoutButton).toBeVisible({ timeout: 5000 });
+    await logoutButton.click();
+
+    // Verify redirect to login
+    await expect(page).toHaveURL(/\/login/, { timeout: 10000 });
   });
 
   test('protected routes remain protected after logout', async ({ page }) => {
@@ -294,8 +293,8 @@ test.describe('Authentication', () => {
   test('signup page is accessible without authentication', async ({ page }) => {
     await page.goto('/signup');
     
-    // Verify page loads (signup form uses type selector, not id)
-    await expect(page.locator('input[type="email"]')).toBeVisible();
+    // Verify page loads
+    await expect(page.locator('#signup-email')).toBeVisible();
     
     // Verify no redirect loop
     await page.waitForTimeout(2000);

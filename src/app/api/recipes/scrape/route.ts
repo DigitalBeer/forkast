@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/supabase/require-user';
 import { scrapeRecipe, ScrapingErrorCode, ScrapingErrorMessages } from '@/lib/scraping/recipe-scraper';
 import { logError } from '@/lib/logger';
+import { createRateLimiter, rateLimitResponse } from '@/lib/rate-limit';
+import { parseJsonBody, scrapeRecipeSchema } from '@/lib/validation/api';
+
+const scrapeLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
 
 /**
  * POST /api/recipes/scrape
@@ -12,6 +16,11 @@ export async function POST(req: NextRequest) {
     const { supabase, user } = await requireUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const rate = scrapeLimiter.check(user.id);
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSec);
     }
 
     // Check premium subscription status
@@ -34,10 +43,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Parse request body
-    const body = await req.json();
-    const url = typeof body.url === 'string' ? body.url.trim() : '';
-
-    if (!url) {
+    const parsed = await parseJsonBody(req, scrapeRecipeSchema);
+    if (!parsed.ok) {
       return NextResponse.json(
         {
           error: ScrapingErrorMessages[ScrapingErrorCode.INVALID_URL],
@@ -46,6 +53,7 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    const { url } = parsed.data;
 
     // Scrape the recipe
     const result = await scrapeRecipe(url);
@@ -73,7 +81,7 @@ export async function POST(req: NextRequest) {
     logError('Error in POST /api/recipes/scrape', error);
     return NextResponse.json(
       {
-        error: error instanceof Error ? error.message : 'Internal server error',
+        error: 'Internal server error',
         code: ScrapingErrorCode.NETWORK_ERROR,
       },
       { status: 500 }

@@ -10,6 +10,7 @@ import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { ConfirmationModal } from '@/components/common/ConfirmationModal';
 import { ShareModal } from '@/components/plan/ShareModal';
+import { queryKeys } from '@/lib/query-keys';
 
 interface MealPlanHistoryItem {
   id: string;
@@ -39,7 +40,7 @@ export function MealPlanHistory() {
   const [shareTargetId, setShareTargetId] = useState<string | null>(null);
 
   const { data, isLoading, error, refetch, isFetching } = useQuery<MealPlanHistoryResponse>({
-    queryKey: ['meal-plan-history', offset, limit],
+    queryKey: queryKeys.mealPlans.history(offset, limit),
     queryFn: async () => {
       const response = await fetch(`/api/meal-plans/history?limit=${limit}&offset=${offset}`);
       if (!response.ok) {
@@ -93,9 +94,11 @@ export function MealPlanHistory() {
       }
 
       toast.success('Meal plan deleted');
-      queryClient.invalidateQueries({ queryKey: ['meal-plan-history'] });
-      queryClient.invalidateQueries({ queryKey: ['latest-meal-plan'] });
-      refetch();
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.mealPlans.historyRoot }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.mealPlans.latest }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.mealPlans.upcoming }),
+      ]);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete meal plan');
     } finally {

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/supabase/require-user";
+import { isMissingRpcError } from "@/lib/supabase/rpc-errors";
 import { logError } from "@/lib/logger";
 import { type Staple } from "@/lib/data/default-staples";
+import { parseJsonBody, staplesPostSchema } from "@/lib/validation/api";
 
 export const dynamic = 'force-dynamic';
 
@@ -64,15 +66,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const body = (await req.json().catch(() => null)) as { staples?: unknown } | null;
-    const staples = body?.staples;
-
-    if (!Array.isArray(staples)) {
+    const parsed = await parseJsonBody(req, staplesPostSchema);
+    if (!parsed.ok) {
       return NextResponse.json(
         { error: "Invalid request: staples must be an array" },
         { status: 400 }
       );
     }
+    const { staples } = parsed.data;
 
     // Normalise and dedupe by name (ingredient_text is unique per user).
     const byName = new Map<string, string>();
@@ -92,6 +93,36 @@ export async function POST(req: NextRequest) {
       ingredient_text,
       category,
     }));
+
+    if (typeof supabase.rpc === "function") {
+      const { data: rpcCount, error: rpcError } = await supabase.rpc(
+        "replace_user_staples",
+        {
+          p_staples: rows.map(({ ingredient_text, category }) => ({
+            ingredient_text,
+            category,
+          })),
+        },
+      );
+
+      if (!rpcError) {
+        return NextResponse.json(
+          {
+            success: true,
+            count: typeof rpcCount === "number" ? rpcCount : rows.length,
+          },
+          { status: 200 },
+        );
+      }
+
+      if (!isMissingRpcError(rpcError)) {
+        logError("POST /api/staples (rpc)", rpcError);
+        return NextResponse.json(
+          { error: "Failed to save staples" },
+          { status: 500 },
+        );
+      }
+    }
 
     if (rows.length > 0) {
       const { error: upsertError } = await supabase

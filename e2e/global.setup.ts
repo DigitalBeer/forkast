@@ -1,6 +1,12 @@
 import { chromium, FullConfig, Page } from '@playwright/test';
 import * as fs from 'fs';
 import * as path from 'path';
+import {
+  assertSafeE2eTarget,
+  extractSupabaseSessionExpiry,
+  isStorageStateExpired,
+  type StorageStateLike,
+} from './helpers/session-guard';
 
 const authDir = path.join('e2e', '.auth');
 
@@ -14,30 +20,24 @@ const authReuseMaxAgeMs = 10 * 60 * 1000; // 10 minutes – Supabase JWT may exp
 
 function isSessionExpired(authFile: string): boolean {
   try {
-    const data = JSON.parse(fs.readFileSync(authFile, 'utf-8'));
-    for (const origin of data.origins ?? []) {
-      for (const item of origin.localStorage ?? []) {
-        if (item.name === 'auth-state' && typeof item.value === 'string') {
-          const parsed = JSON.parse(item.value);
-          // Navigate to the session expiry: auth-state.state.session.expires_at
-          const expiresAt = parsed?.state?.session?.expires_at;
-          if (typeof expiresAt === 'number') {
-            const nowSec = Math.floor(Date.now() / 1000);
-            const remaining = expiresAt - nowSec;
-            console.log(
-              `Auth session expires in ${remaining}s (expires_at=${expiresAt})`,
-            );
-            return remaining < 60; // less than 1 minute remaining → expired
-          }
-        }
-      }
+    const data = JSON.parse(
+      fs.readFileSync(authFile, 'utf-8'),
+    ) as StorageStateLike;
+    const expiresAt = extractSupabaseSessionExpiry(data);
+    if (expiresAt === null) {
+      console.log(
+        'Could not find Supabase auth cookie expiry in auth state – treating as expired',
+      );
+      return true;
     }
-    // If we can't find an expiry, be conservative and treat as expired
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const remaining = expiresAt - nowSec;
     console.log(
-      'Could not find session expiry in auth state – treating as expired',
+      `Auth session expires in ${remaining}s (expires_at=${expiresAt})`,
     );
-    return true;
-  } catch (e) {
+    return isStorageStateExpired(data);
+  } catch {
     console.log(
       'Could not parse auth state for expiry check – treating as expired',
     );
@@ -102,6 +102,8 @@ async function fillLoginForm(page: Page, email: string, password: string) {
 }
 
 async function globalSetup(config: FullConfig) {
+  assertSafeE2eTarget(process.env);
+
   fs.mkdirSync(authDir, { recursive: true });
   fs.mkdirSync(path.join('e2e', 'logs'), { recursive: true });
 
@@ -164,10 +166,12 @@ async function globalSetup(config: FullConfig) {
 
   await page.screenshot({ path: 'e2e/logs/after-login-redirect.png' });
 
-  // Wait for the page to be fully loaded (dashboard visible)
+  // Wait for the page to be fully loaded (dashboard or authenticated nav visible)
   try {
     await page
       .getByRole('heading', { name: 'Dashboard' })
+      .or(page.getByTestId('profile-menu-button'))
+      .first()
       .waitFor({ state: 'visible', timeout: 120_000 });
   } catch (e) {
     await page.screenshot({ path: 'e2e/logs/after-login-not-ready.png' });

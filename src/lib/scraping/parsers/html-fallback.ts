@@ -4,6 +4,7 @@
  */
 
 import * as cheerio from 'cheerio';
+import { isHttpUrl } from '@/lib/utils';
 import type { ScrapedRecipe } from '@/lib/scraping/types';
 
 // Common CSS selectors for recipe content
@@ -76,8 +77,11 @@ const SELECTORS = {
  * @param sourceUrl - Original URL of the recipe
  * @returns ScrapedRecipe if extractable, null otherwise
  */
-export function parseHtmlFallback(html: string, sourceUrl: string): ScrapedRecipe | null {
-  const $ = cheerio.load(html);
+export function parseHtmlFallback(
+  input: string | cheerio.CheerioAPI,
+  sourceUrl: string,
+): ScrapedRecipe | null {
+  const $ = typeof input === 'string' ? cheerio.load(input) : input;
   
   // Try to extract recipe name
   const name = extractFirstMatch($, SELECTORS.name);
@@ -145,18 +149,20 @@ function extractFirstMatch($: cheerio.CheerioAPI, selectors: string[]): string |
  */
 function extractListItems($: cheerio.CheerioAPI, selectors: string[]): string[] {
   const items: string[] = [];
-  
+  const seen = new Set<string>();
+
   for (const selector of selectors) {
     $(selector).each((_, el) => {
       const text = $(el).text().trim();
-      if (text && !items.includes(text)) {
+      if (text && !seen.has(text)) {
+        seen.add(text);
         items.push(text);
       }
     });
-    
+
     if (items.length > 0) break; // Use first selector that matches
   }
-  
+
   return items;
 }
 
@@ -169,7 +175,7 @@ function extractImageSrc($: cheerio.CheerioAPI, selectors: string[]): string | u
     if (element.length > 0) {
       // Try data-src first (lazy loading), then src
       const src = element.attr('data-src') || element.attr('src');
-      if (src && src.startsWith('http')) {
+      if (isHttpUrl(src)) {
         return src;
       }
     }
@@ -181,8 +187,5 @@ function extractImageSrc($: cheerio.CheerioAPI, selectors: string[]): string | u
  * Cleans up extracted text
  */
 function cleanText(text: string): string {
-  return text
-    .replace(/\s+/g, ' ')  // Normalize whitespace
-    .replace(/^\s+|\s+$/g, '')  // Trim
-    .replace(/[\n\r\t]/g, ' ');  // Remove newlines/tabs
+  return text.replace(/\s+/g, ' ').trim();
 }

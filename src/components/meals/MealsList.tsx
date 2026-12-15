@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useEffect } from "react";
 import Link from "next/link";
+import { useQueryClient } from "@tanstack/react-query";
 import { MealCard } from "@/components/meals/MealCard";
 import { useMeals } from "@/hooks/useMeals";
 import { type Meal } from "@/types/meal";
@@ -13,6 +14,7 @@ import { toast } from "sonner";
 import { deleteMealAction, duplicateMealAction } from "@/app/actions/mealActions";
 import { deleteLocalMeal, duplicateLocalMeal } from "@/lib/data/meals";
 import { useAuthStore } from "@/store/auth";
+import { queryKeys } from "@/lib/query-keys";
 
 function sortMeals(meals: Meal[], sort: string): Meal[] {
   switch (sort) {
@@ -43,6 +45,7 @@ const PAGE_SIZE = 20;
 
 export function MealsList() {
   const { meals, setMeals: setOptimisticMeals, addMealToPlan, loading, error, refetch } = useMeals();
+  const queryClient = useQueryClient();
   const user = useAuthStore(s => s.user);
   const router = nextUseRouter();
   const [page, setPage] = useState(1);
@@ -105,6 +108,8 @@ export function MealsList() {
       : await deleteLocalMeal(mealId);
 
     if (result.success) {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meals.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.subscription.current });
       toast.success(`Meal "${mealToDelete.name}" deleted successfully.`);
     } else {
       toast.error(`Failed to delete meal: ${result.error}`);
@@ -135,6 +140,8 @@ export function MealsList() {
       const savedCopy = copy;
       setOptimisticMeals(currentMeals => [savedCopy, ...currentMeals]);
     }
+    void queryClient.invalidateQueries({ queryKey: queryKeys.meals.all });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.subscription.current });
     toast.success(`Meal "${meal.name}" duplicated successfully.`);
   };
 

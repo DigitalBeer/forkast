@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { queryKeys } from '@/lib/query-keys';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -33,7 +34,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
 
   // Fetch existing shares
   const { data: sharesData, isLoading } = useQuery<{ shares: Share[] }>({
-    queryKey: ['meal-plan-shares', mealPlanId],
+    queryKey: queryKeys.mealPlans.shares(mealPlanId),
     queryFn: async () => {
       const response = await fetch(`/api/meal-plans/${mealPlanId}/shares`);
       if (!response.ok) throw new Error('Failed to fetch shares');
@@ -54,7 +55,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
       return response.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['meal-plan-shares', mealPlanId] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.mealPlans.shares(mealPlanId) });
     },
   });
 
@@ -67,7 +68,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
       if (!response.ok) throw new Error('Failed to delete share');
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['meal-plan-shares', mealPlanId] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.mealPlans.shares(mealPlanId) });
     },
   });
 

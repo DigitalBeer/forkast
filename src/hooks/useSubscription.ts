@@ -1,81 +1,78 @@
-import { useEffect, useState } from 'react';
-import { createClient } from '@/lib/supabase/client';
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
 import { FREE_TIER_MEAL_LIMIT } from '@/lib/subscription';
+import { queryKeys } from '@/lib/query-keys';
+import { useAuthStore } from '@/store/auth';
+import type { AccountSubscriptionResponse } from '@/app/api/account/subscription/route';
 
 export { FREE_TIER_MEAL_LIMIT };
 
-interface SubscriptionStatus {
+export interface SubscriptionStatus {
   isPremium: boolean;
   mealCount: number;
   mealLimit: number;
   canAddMeals: boolean;
   loading: boolean;
+  currentPeriodEnd: string | null;
+  hasStripeCustomer: boolean;
+  refetch: () => Promise<unknown>;
 }
 
 export function useSubscription(): SubscriptionStatus {
-  const [status, setStatus] = useState<SubscriptionStatus>({
-    isPremium: false,
-    mealCount: 0,
-    mealLimit: FREE_TIER_MEAL_LIMIT,
-    canAddMeals: true,
-    loading: true,
+  const user = useAuthStore(s => s.user);
+  const authLoading = useAuthStore(s => s.loading);
+
+  const { data, isLoading, isError, refetch } = useQuery<AccountSubscriptionResponse>({
+    queryKey: queryKeys.subscription.current,
+    queryFn: async () => {
+      const response = await fetch('/api/account/subscription');
+      if (!response.ok) {
+        throw new Error('Failed to load subscription status');
+      }
+      return (await response.json()) as AccountSubscriptionResponse;
+    },
+    enabled: !authLoading && !!user,
+    staleTime: 60 * 1000,
   });
 
-  useEffect(() => {
-    async function checkSubscription() {
-      try {
-        const supabase = createClient();
-        
-        const { data: { user } } = await supabase.auth.getUser();
-        
-        if (!user) {
-          setStatus({
-            isPremium: false,
-            mealCount: 0,
-            mealLimit: FREE_TIER_MEAL_LIMIT,
-            canAddMeals: true,
-            loading: false,
-          });
-          return;
-        }
+  if (authLoading || (!!user && isLoading)) {
+    return {
+      isPremium: false,
+      mealCount: 0,
+      mealLimit: FREE_TIER_MEAL_LIMIT,
+      canAddMeals: true,
+      loading: true,
+      currentPeriodEnd: null,
+      hasStripeCustomer: false,
+      refetch,
+    };
+  }
 
-        // Get user's subscription status
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('subscription_status')
-          .eq('id', user.id)
-          .single();
-
-        const isPremium = profile?.subscription_status === 'premium';
-
-        // Get meal count
-        const { count } = await supabase
-          .from('meals')
-          .select('*', { count: 'exact', head: true })
-          .eq('user_id', user.id);
-
-        const mealCount = count || 0;
-
-        setStatus({
-          isPremium,
-          mealCount,
-          mealLimit: isPremium ? Infinity : FREE_TIER_MEAL_LIMIT,
-          canAddMeals: isPremium || mealCount < FREE_TIER_MEAL_LIMIT,
-          loading: false,
-        });
-      } catch (_error) {
-        setStatus({
-          isPremium: false,
-          mealCount: 0,
-          mealLimit: FREE_TIER_MEAL_LIMIT,
-          canAddMeals: true,
-          loading: false,
-        });
-      }
+  if (!user || isError || !data) {
+    if (isError) {
+      console.error('useSubscription: failed to fetch subscription status');
     }
+    return {
+      isPremium: false,
+      mealCount: 0,
+      mealLimit: FREE_TIER_MEAL_LIMIT,
+      canAddMeals: true,
+      loading: false,
+      currentPeriodEnd: null,
+      hasStripeCustomer: false,
+      refetch,
+    };
+  }
 
-    checkSubscription();
-  }, []);
-
-  return status;
+  return {
+    isPremium: data.isPremium,
+    mealCount: data.mealCount,
+    mealLimit: data.mealLimit ?? Infinity,
+    canAddMeals: data.canAddMeals,
+    loading: false,
+    currentPeriodEnd: data.currentPeriodEnd,
+    hasStripeCustomer: data.hasStripeCustomer,
+    refetch,
+  };
 }

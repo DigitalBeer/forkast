@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isValid, parseISO } from 'date-fns';
 import { requireUser } from '@/lib/supabase/require-user';
+import { isMissingRpcError } from '@/lib/supabase/rpc-errors';
 import { isValidMealId } from '@/lib/utils';
 import { logError } from '@/lib/logger';
 
@@ -10,7 +11,10 @@ export async function PUT(
 ) {
   try {
     const { id } = params;
-    const body = (await request.json().catch(() => ({}))) as { date?: unknown };
+    const body = (await request.json().catch(() => ({}))) as {
+      date?: unknown;
+      details?: unknown;
+    };
 
     // Meal ids are uuids in the live database.
     if (!isValidMealId(id)) {
@@ -30,9 +34,47 @@ export async function PUT(
       preparedAt = parsed.toISOString();
     }
 
+    const details =
+      body.details &&
+      typeof body.details === 'object' &&
+      !Array.isArray(body.details)
+        ? (body.details as Record<string, unknown>)
+        : {};
+
     const { supabase, user } = await requireUser();
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (typeof supabase.rpc === 'function') {
+      const { data: rpcData, error: rpcError } = await supabase.rpc(
+        'mark_meal_cooked',
+        {
+          p_meal_id: id,
+          p_prepared_at: preparedAt,
+          p_additional_data: details,
+        },
+      );
+
+      if (!rpcError) {
+        const meal = Array.isArray(rpcData) ? rpcData[0] : rpcData;
+        if (!meal) {
+          return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
+        }
+        return NextResponse.json({ success: true, data: meal });
+      }
+
+      if (rpcError.code === 'P0002') {
+        return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
+      }
+
+      if (!isMissingRpcError(rpcError)) {
+        logError('PUT /api/meals/[id]/prepare (rpc)', rpcError);
+        return NextResponse.json(
+          { error: 'Failed to update meal' },
+          { status: 500 },
+        );
+      }
     }
 
     const { data: current, error: readError } = await supabase
@@ -73,6 +115,17 @@ export async function PUT(
 
     if (!data) {
       return NextResponse.json({ error: 'Meal not found' }, { status: 404 });
+    }
+
+    // Best-effort cooked history in non-RPC fallback mode.
+    const { error: historyError } = await supabase.from('meal_history').insert({
+      user_id: user.id,
+      meal_id: id,
+      action_type: 'cooked',
+      additional_data: details,
+    });
+    if (historyError) {
+      logError('PUT /api/meals/[id]/prepare (history)', historyError);
     }
 
     return NextResponse.json({ success: true, data });

@@ -3,6 +3,9 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { stripe, STRIPE_PRICE_ID } from '@/lib/stripe';
 import { logError } from '@/lib/logger';
+import { createRateLimiter, rateLimitResponse } from '@/lib/rate-limit';
+
+const checkoutLimiter = createRateLimiter({ limit: 10, windowMs: 60_000 });
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,6 +19,11 @@ export async function POST(req: NextRequest) {
     } = await supabase.auth.getUser();
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const rate = checkoutLimiter.check(user.id);
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSec);
     }
 
     const { data: profile, error: profileError } = await supabase

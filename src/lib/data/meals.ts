@@ -1,9 +1,9 @@
 import { LocalStorageAdapter, getMealAdapter } from "./adapters";
 import type { StorableMeal } from "./adapters";
-import type { MealFormInputs } from "@/components/meals/MealForm";
+import type { MealFormInputs } from "@/lib/validation/meal";
 import type { Meal } from "@/types/meal";
-import { mealSchema } from "@/components/meals/MealForm";
-import { MealHistoryService } from "./meal-history.service";
+import { mealSchema } from "@/lib/validation/meal";
+import { isValidMealId } from "@/lib/utils";
 import { useAuthStore } from "@/store/auth";
 
 // Client-side meal data access. Signed-in users' meals go through /api/meals
@@ -55,7 +55,7 @@ async function upsertMealSupabase(
     const response = await fetch('/api/meals', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...data, id }),
+      body: JSON.stringify({ ...validation.data, id }),
     });
 
     if (response.status === 401) {
@@ -87,7 +87,7 @@ export async function upsertMealLocal(
   }
 
   try {
-    const result = await localAdapter.upsert(data, id);
+    const result = await localAdapter.upsert(validation.data, id);
     if (!result) {
       return {
         success: false,
@@ -180,19 +180,19 @@ export async function markMealCooked(
   mealId: string,
   details: Record<string, unknown> = {},
 ): Promise<ServiceResponse<void>> {
+  if (!isValidMealId(mealId)) {
+    return { success: false, error: 'Invalid meal ID' };
+  }
   try {
-    const response = await fetch(`/api/meals/${mealId}/prepare`, {
+    const response = await fetch(`/api/meals/${encodeURIComponent(mealId)}/prepare`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({}),
+      body: JSON.stringify({ details }),
     });
     if (!response.ok) {
       const payload = (await response.json().catch(() => null)) as { error?: string } | null;
       return { success: false, error: payload?.error || 'Failed to mark meal as cooked' };
     }
-    MealHistoryService.recordMealAction(mealId, 'cooked', details).catch(err =>
-      console.error('Failed to record cooked history:', err),
-    );
     return { success: true };
   } catch (error) {
     return {
