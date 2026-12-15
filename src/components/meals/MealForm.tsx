@@ -121,6 +121,7 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
     fields: ingredientFields,
     append: addIngredient,
     remove: removeIngredient,
+    replace: replaceIngredients,
   } = useFieldArray({ control, name: "ingredients" });
 
   useEffect(() => {
@@ -187,13 +188,11 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
       unit: "",
     }));
 
-    // Replace existing ingredients with imported ones
+    // Replace existing ingredients with imported ones atomically.
+    // (Looping over `ingredientFields.length` with `removeIngredient(0)` froze
+    // the tab because `ingredientFields` is a render snapshot.)
     if (importedIngredients.length > 0) {
-      // Clear current ingredients and add new ones
-      while (ingredientFields.length > 0) {
-        removeIngredient(0);
-      }
-      importedIngredients.forEach(ing => addIngredient(ing));
+      replaceIngredients(importedIngredients);
     }
   };
 

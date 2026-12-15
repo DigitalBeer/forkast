@@ -81,8 +81,20 @@ function AuthenticatedDashboard() {
     queryFn: async () => {
       const response = await fetch('/api/meal-plans/history?limit=10');
       if (!response.ok) return [];
-      const data = await response.json();
-      return data.plans || [];
+      const payload = (await response.json()) as {
+        data?: Array<{
+          id: string | number;
+          startDate: string;
+          endDate: string;
+          summary?: { mealCount?: number };
+        }>;
+      };
+      return (payload.data ?? []).map(plan => ({
+        id: Number(plan.id),
+        startDate: plan.startDate,
+        endDate: plan.endDate,
+        mealCount: plan.summary?.mealCount ?? 0,
+      }));
     },
     staleTime: 5 * 60 * 1000,
   });

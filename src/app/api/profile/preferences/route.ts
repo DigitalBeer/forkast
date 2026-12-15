@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/supabase/require-user";
 import { logError } from "@/lib/logger";
+import { normalizeDietaryPreferences } from "@/lib/data/dietary-options";
 
 export const dynamic = 'force-dynamic';
 
@@ -31,7 +32,7 @@ export async function GET() {
 
     return NextResponse.json(
       {
-        dietaryPreferences: profile?.dietary_preferences || [],
+        dietaryPreferences: normalizeDietaryPreferences(profile?.dietary_preferences),
         dislikedIngredients: profile?.disliked_ingredients || [],
         mealTypePreferences: profile?.meal_type_preferences || {},
         onboardingCompleted: profile?.onboarding_completed || false,
@@ -70,7 +71,7 @@ export async function PUT(req: NextRequest) {
       if (!isStringArray(body.dietaryPreferences)) {
         return NextResponse.json({ error: "dietaryPreferences must be an array of strings" }, { status: 400 });
       }
-      updates.dietary_preferences = body.dietaryPreferences;
+      updates.dietary_preferences = normalizeDietaryPreferences(body.dietaryPreferences);
     }
     if (body.dislikedIngredients !== undefined) {
       if (!isStringArray(body.dislikedIngredients)) {

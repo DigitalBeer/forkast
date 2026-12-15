@@ -143,6 +143,14 @@ describe('parseIngredientsField', () => {
     expect(result[0].unit).toBe('cups');
   });
 
+  it('parses integer quantity with unit like "1 tbsp oil" and "2 cups flour"', () => {
+    const oil = parseIngredientsField([{ name: '1 tbsp oil' }]);
+    expect(oil[0]).toEqual({ name: 'oil', quantity: 1, unit: 'tbsp' });
+
+    const flour = parseIngredientsField([{ name: '2 Cups flour' }]);
+    expect(flour[0]).toEqual({ name: 'flour', quantity: 2, unit: 'cups' });
+  });
+
   it('handles string quantity values', () => {
     const result = parseIngredientsField([{ name: 'chicken', quantity: '2', unit: 'lb' }]);
     expect(result[0].quantity).toBe(2);
@@ -197,6 +205,16 @@ describe('aggregateIngredients', () => {
     expect(result[0].quantity).toBe(1);
   });
 
+  it('merges case-differing units and rounds floating-point sums', () => {
+    const result = aggregateIngredients([
+      { name: 'flour', quantity: 0.1, unit: 'G' },
+      { name: 'flour', quantity: 0.2, unit: 'g' },
+    ]);
+    expect(result).toHaveLength(1);
+    expect(result[0].unit).toBe('g');
+    expect(result[0].quantity).toBe(0.3);
+  });
+
   it('assigns category to each item', () => {
     const ingredients = [
       { name: 'chicken', quantity: 1, unit: '' },
@@ -238,6 +256,7 @@ describe('categorizeIngredient whole-word matching (REMEDIATION-PLAN-2 BUG-11a)'
     ['tomatoes', 'produce'],
     ['blueberries', 'produce'],
     ['lasagne sheets', 'pantry'],
+    ['chilli', 'pantry'],
   ])('%s -> %s', (name, category) => {
     expect(categorizeIngredient(name)).toBe(category);
   });

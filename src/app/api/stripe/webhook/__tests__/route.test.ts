@@ -106,6 +106,9 @@ describe('POST /api/stripe/webhook', () => {
       type: 'checkout.session.completed',
       data: {
         object: {
+          id: 'cs_1',
+          mode: 'subscription',
+          payment_status: 'paid',
           metadata: { supabase_user_id: 'user-1' },
           customer: 'cus_1',
         },
@@ -175,6 +178,9 @@ describe('POST /api/stripe/webhook', () => {
       type: 'checkout.session.completed',
       data: {
         object: {
+          id: 'cs_2',
+          mode: 'subscription',
+          payment_status: 'paid',
           metadata: { supabase_user_id: 'user-1' },
           customer: 'cus_1',
         },
@@ -200,7 +206,15 @@ describe('POST /api/stripe/webhook', () => {
     constructEventMock.mockReturnValue({
       id: 'evt_update_fails',
       type: 'checkout.session.completed',
-      data: { object: { metadata: { supabase_user_id: 'user-1' }, customer: 'cus_1' } },
+      data: {
+        object: {
+          id: 'cs_3',
+          mode: 'subscription',
+          payment_status: 'paid',
+          metadata: { supabase_user_id: 'user-1' },
+          customer: 'cus_1',
+        },
+      },
     });
 
     const dedupeChain = mockDedupeChain(null);
@@ -241,6 +255,91 @@ describe('POST /api/stripe/webhook', () => {
     expect(response.status).toBe(200);
     expect(profilesChain.upsert).toHaveBeenCalledWith(
       expect.objectContaining({ subscription_status: expected }),
+    );
+  });
+
+  it('ignores unpaid checkout sessions instead of granting premium', async () => {
+    await useGoodSignature();
+    constructEventMock.mockReturnValue({
+      id: 'evt_unpaid',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_unpaid',
+          mode: 'subscription',
+          payment_status: 'unpaid',
+          metadata: { supabase_user_id: 'user-1' },
+          customer: 'cus_1',
+        },
+      },
+    });
+
+    const dedupeChain = mockDedupeChain(null);
+    const profilesChain = mockProfilesUpdateChain();
+    mockSupabaseAdmin.from.mockImplementation(
+      mockFromByTable({ stripe_webhook_events: dedupeChain, profiles: profilesChain }, dedupeChain),
+    );
+
+    const response = await POST(makeRequest() as unknown as import('next/server').NextRequest);
+    expect(response.status).toBe(200);
+    expect(profilesChain.upsert).not.toHaveBeenCalled();
+  });
+
+  it('ignores non-subscription checkout sessions', async () => {
+    await useGoodSignature();
+    constructEventMock.mockReturnValue({
+      id: 'evt_one_time',
+      type: 'checkout.session.completed',
+      data: {
+        object: {
+          id: 'cs_payment',
+          mode: 'payment',
+          payment_status: 'paid',
+          metadata: { supabase_user_id: 'user-1' },
+          customer: 'cus_1',
+        },
+      },
+    });
+
+    const dedupeChain = mockDedupeChain(null);
+    const profilesChain = mockProfilesUpdateChain();
+    mockSupabaseAdmin.from.mockImplementation(
+      mockFromByTable({ stripe_webhook_events: dedupeChain, profiles: profilesChain }, dedupeChain),
+    );
+
+    const response = await POST(makeRequest() as unknown as import('next/server').NextRequest);
+    expect(response.status).toBe(200);
+    expect(profilesChain.upsert).not.toHaveBeenCalled();
+  });
+
+  it('reads current_period_end from subscription items on basil+ payloads', async () => {
+    await useGoodSignature();
+    const periodEnd = 1767225600; // 2026-01-01T00:00:00.000Z
+    constructEventMock.mockReturnValue({
+      id: 'evt_basil_period',
+      type: 'customer.subscription.updated',
+      data: {
+        object: {
+          customer: 'cus_1',
+          status: 'active',
+          items: { data: [{ current_period_end: periodEnd }] },
+        },
+      },
+    });
+
+    const dedupeChain = mockDedupeChain(null);
+    const profilesChain = mockProfilesUpdateChain();
+    mockSupabaseAdmin.from.mockImplementation(
+      mockFromByTable({ stripe_webhook_events: dedupeChain, profiles: profilesChain }, dedupeChain),
+    );
+
+    const response = await POST(makeRequest() as unknown as import('next/server').NextRequest);
+    expect(response.status).toBe(200);
+    expect(profilesChain.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        subscription_status: 'premium',
+        subscription_current_period_end: new Date(periodEnd * 1000).toISOString(),
+      }),
     );
   });
 });

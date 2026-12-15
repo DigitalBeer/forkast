@@ -61,6 +61,7 @@ export function useHaveItState({
   const [staples, setStaplesState] = useState<Staple[]>([]);
   const [haveItItems, setHaveItItems] = useState<Set<string>>(new Set());
   const [checkedItems, setCheckedItems] = useState<Set<string>>(new Set());
+  const [loadedPlanId, setLoadedPlanId] = useState<string | number | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Generate item key
@@ -105,39 +106,48 @@ export function useHaveItState({
     loadStaples();
   }, [user]);
 
-  // Load persisted haveIt and checked state when items change
+  // Load persisted haveIt and checked state whenever the meal plan changes.
+  // We gate persistence on `loadedPlanId === mealPlanId` so the initial empty
+  // state never overwrites saved localStorage before hydration completes.
   useEffect(() => {
-    if (!mealPlanId || items.length === 0) return;
+    if (!mealPlanId || typeof window === "undefined") return;
 
     try {
-      // Load haveIt state
       const haveItKey = `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`;
       const storedHaveIt = localStorage.getItem(haveItKey);
       if (storedHaveIt) {
-        const parsed = JSON.parse(storedHaveIt) as string[];
-        setHaveItItems(new Set(parsed));
+        const parsed = JSON.parse(storedHaveIt);
+        setHaveItItems(Array.isArray(parsed) ? new Set(parsed) : new Set());
+      } else {
+        setHaveItItems(new Set());
       }
 
-      // Load checked state (existing functionality)
       const checkedKey = `shopping_checked_${mealPlanId}`;
       const storedChecked = localStorage.getItem(checkedKey);
       if (storedChecked) {
         const parsed = JSON.parse(storedChecked);
-        // Handle both old format (array) and new format (object with version)
         if (Array.isArray(parsed)) {
           setCheckedItems(new Set(parsed));
-        } else if (parsed.checkedItems) {
+        } else if (parsed && Array.isArray(parsed.checkedItems)) {
           setCheckedItems(new Set(parsed.checkedItems));
+        } else {
+          setCheckedItems(new Set());
         }
+      } else {
+        setCheckedItems(new Set());
       }
     } catch (error) {
       console.error("Error loading persisted state:", error);
+    } finally {
+      setLoadedPlanId(mealPlanId);
     }
-  }, [mealPlanId, items]);
+  }, [mealPlanId]);
 
-  // Persist haveIt state when it changes
+  // Persist haveIt state when it changes (only after initial load for this plan)
   useEffect(() => {
-    if (!mealPlanId || typeof window === "undefined") return;
+    if (!mealPlanId || loadedPlanId !== mealPlanId || typeof window === "undefined") {
+      return;
+    }
 
     try {
       const haveItKey = `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`;
@@ -145,7 +155,21 @@ export function useHaveItState({
     } catch (error) {
       console.error("Error persisting haveIt state:", error);
     }
-  }, [haveItItems, mealPlanId]);
+  }, [haveItItems, mealPlanId, loadedPlanId]);
+
+  // Persist checked state when it changes (only after initial load for this plan)
+  useEffect(() => {
+    if (!mealPlanId || loadedPlanId !== mealPlanId || typeof window === "undefined") {
+      return;
+    }
+
+    try {
+      const checkedKey = `shopping_checked_${mealPlanId}`;
+      localStorage.setItem(checkedKey, JSON.stringify(Array.from(checkedItems)));
+    } catch (error) {
+      console.error("Error persisting checked state:", error);
+    }
+  }, [checkedItems, mealPlanId, loadedPlanId]);
 
   // Create extended items with computed properties
   const extendedItems = useMemo((): ShoppingListItemExtended[] => {
@@ -195,27 +219,17 @@ export function useHaveItState({
   }, []);
 
   // Toggle checked state
-  const toggleChecked = useCallback(
-    (key: string) => {
-      setCheckedItems((prev) => {
-        const next = new Set(prev);
-        if (next.has(key)) {
-          next.delete(key);
-        } else {
-          next.add(key);
-        }
-
-        // Persist to localStorage
-        if (typeof window !== "undefined" && mealPlanId) {
-          const checkedKey = `shopping_checked_${mealPlanId}`;
-          localStorage.setItem(checkedKey, JSON.stringify(Array.from(next)));
-        }
-
-        return next;
-      });
-    },
-    [mealPlanId]
-  );
+  const toggleChecked = useCallback((key: string) => {
+    setCheckedItems((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }, []);
 
   // Update staples
   const setStaples = useCallback((newStaples: Staple[]) => {

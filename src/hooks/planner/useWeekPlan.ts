@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { addDays, format, parseISO } from 'date-fns';
 import { fromDbMealType, toDbMealType, type Meal } from '@/types/meal';
 import { MealHistoryService } from '@/lib/data/meal-history.service';
@@ -12,6 +13,7 @@ type ApiDayMeals = Partial<
 
 /** Loads the saved plan for `weekStart` into editable state and saves it back. */
 export function useWeekPlan(weekStart: string) {
+  const queryClient = useQueryClient();
   const [meals, setMeals] = useState<PlannerMeals>({});
   const [planLoaded, setPlanLoaded] = useState(false);
 
@@ -84,6 +86,13 @@ export function useWeekPlan(weekStart: string) {
       throw new Error(error?.error || 'Failed to save meal plan');
     }
 
+    // Invalidate plan queries so /plan, Dashboard, and History show the saved week immediately.
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['latest-meal-plan'] }),
+      queryClient.invalidateQueries({ queryKey: ['upcoming-plans'] }),
+      queryClient.invalidateQueries({ queryKey: ['meal-plan-history'] }),
+    ]);
+
     // Fire-and-forget history for suggestion ranking.
     for (const [date, dayMeals] of Object.entries(meals)) {
       for (const [mealType, meal] of Object.entries(dayMeals) as Array<[string, Meal | undefined]>) {
@@ -93,7 +102,7 @@ export function useWeekPlan(weekStart: string) {
         );
       }
     }
-  }, [meals, weekStart]);
+  }, [meals, weekStart, queryClient]);
 
   return { meals, setMeals, planLoaded, savePlan };
 }

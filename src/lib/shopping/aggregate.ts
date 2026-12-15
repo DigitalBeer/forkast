@@ -86,7 +86,7 @@ const CATEGORY_MAP: Record<string, string> = {
   curry: "pantry", "curry paste": "pantry", "curry powder": "pantry",
   paprika: "pantry", cumin: "pantry", coriander: "pantry", turmeric: "pantry",
   oregano: "pantry", thyme: "pantry", rosemary: "pantry", sage: "pantry",
-  cayenne: "pantry", chili: "pantry", "chilli flakes": "pantry",
+  cayenne: "pantry", chili: "pantry", chilli: "pantry", "chilli flakes": "pantry",
   "black pepper": "pantry", cinnamon: "pantry",
   nutmeg: "pantry", vanilla: "pantry", "baking powder": "pantry",
   "baking soda": "pantry", yeast: "pantry", cocoa: "pantry", chocolate: "pantry",
@@ -102,24 +102,31 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   pantry: ["sauce", "paste", "oil", "stock", "rice", "pasta", "flour", "sugar", "spice", "dried", "canned", "tin"],
 };
 
-const CATEGORY_ENTRIES_LONGEST_FIRST = Object.entries(CATEGORY_MAP).sort(
-  ([a], [b]) => b.length - a.length,
-);
-
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/**
- * True if `word` appears in `text` as a whole word, allowing a plural:
- * "s"/"es", and "y" -> "ies" (berry -> berries).
- */
-function containsWord(text: string, word: string): boolean {
-  const plural = word.endsWith('y')
+function buildWholeWordRegex(word: string): RegExp {
+  const plural = word.endsWith("y")
     ? `(?:${escapeRegExp(word)}|${escapeRegExp(word.slice(0, -1))}ies)`
     : `${escapeRegExp(word)}(?:e?s)?`;
-  return new RegExp(`\\b${plural}\\b`).test(text);
+  return new RegExp(`\\b${plural}\\b`);
 }
+
+const CATEGORY_ENTRIES_LONGEST_FIRST = Object.entries(CATEGORY_MAP)
+  .sort(([a], [b]) => b.length - a.length)
+  .map(([ingredient, category]) => ({
+    ingredient,
+    category,
+    pattern: buildWholeWordRegex(ingredient),
+  }));
+
+const CATEGORY_KEYWORD_PATTERNS = Object.entries(CATEGORY_KEYWORDS).map(
+  ([category, keywords]) => ({
+    category,
+    patterns: keywords.map(buildWholeWordRegex),
+  }),
+);
 
 export function categorizeIngredient(name: string): string {
   const key = name.toLowerCase().trim().replace(/^["'\s]+/, ""); // Remove leading quotes and spaces
@@ -133,8 +140,8 @@ export function categorizeIngredient(name: string): string {
   // "oil" and "eggplant" is not read as "egg". Plain substring matching
   // used to file "graham crackers" under meat (ham) and "cornflour" under
   // produce (corn).
-  for (const [ingredient, category] of CATEGORY_ENTRIES_LONGEST_FIRST) {
-    if (containsWord(key, ingredient)) {
+  for (const { category, pattern } of CATEGORY_ENTRIES_LONGEST_FIRST) {
+    if (pattern.test(key)) {
       return category;
     }
   }
@@ -143,17 +150,18 @@ export function categorizeIngredient(name: string): string {
   // ("thigh" -> "chicken thigh"). Short names are skipped so that e.g. "on"
   // or "tin" cannot match half the map.
   if (key.length >= 4) {
-    for (const [ingredient, category] of CATEGORY_ENTRIES_LONGEST_FIRST) {
-      if (containsWord(ingredient, key)) {
+    const keyPattern = buildWholeWordRegex(key);
+    for (const { ingredient, category } of CATEGORY_ENTRIES_LONGEST_FIRST) {
+      if (keyPattern.test(ingredient)) {
         return category;
       }
     }
   }
 
   // Keyword-based fallback
-  for (const [category, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
-    for (const keyword of keywords) {
-      if (containsWord(key, keyword)) {
+  for (const { category, patterns } of CATEGORY_KEYWORD_PATTERNS) {
+    for (const pattern of patterns) {
+      if (pattern.test(key)) {
         return category;
       }
     }
@@ -197,28 +205,38 @@ function parseQuantityFromName(rawName: string): { cleanName: string; quantity: 
     return { cleanName: name, quantity, unit };
   }
 
+  // Pattern: "1/2 cup flour", "1.5 cups flour", or "1 tbsp oil"
+  // Must run BEFORE `numberFirstPattern` so integer quantities with units
+  // (e.g. "1 tbsp oil", "2 cups flour") capture the unit instead of treating
+  // the unit as part of the ingredient name.
+  const fractionUnitPattern =
+    /^(\d+(?:[./]\d+)?)\s+(cup|cups|tbsp|tsp|oz|ml|l|g|kg|lb|lbs|tablespoon|tablespoons|teaspoon|teaspoons)\s+(.+)$/i;
+  const fractionMatch = name.match(fractionUnitPattern);
+  if (fractionMatch) {
+    const qtyStr = fractionMatch[1];
+    let parsedQty = NaN;
+    if (qtyStr.includes("/")) {
+      const [num, denom] = qtyStr.split("/").map(Number);
+      if (denom !== 0) {
+        parsedQty = num / denom;
+      }
+    } else {
+      parsedQty = parseFloat(qtyStr);
+    }
+    if (Number.isFinite(parsedQty) && parsedQty > 0) {
+      quantity = parsedQty;
+      unit = fractionMatch[2].toLowerCase();
+      name = fractionMatch[3];
+      return { cleanName: name, quantity, unit };
+    }
+  }
+
   // Pattern: "2 eggs" or "3 bananas" -> qty=2/3, unit="", name="eggs"/"bananas"
   const numberFirstPattern = /^(\d+)\s+(.+)$/;
   const numberFirstMatch = name.match(numberFirstPattern);
   if (numberFirstMatch) {
     quantity = parseInt(numberFirstMatch[1], 10);
     name = numberFirstMatch[2];
-    return { cleanName: name, quantity, unit };
-  }
-
-  // Pattern: "1/2 cup flour" or "1 tbsp oil" -> qty=0.5/1, unit="cup"/"tbsp", name="flour"/"oil"
-  const fractionUnitPattern = /^([\d/.]+)\s+(cup|cups|tbsp|tsp|oz|ml|g|kg|lb|lbs|tablespoon|teaspoon)\s+(.+)$/;
-  const fractionMatch = name.match(fractionUnitPattern);
-  if (fractionMatch) {
-    const qtyStr = fractionMatch[1];
-    if (qtyStr.includes("/")) {
-      const [num, denom] = qtyStr.split("/").map(Number);
-      quantity = num / denom;
-    } else {
-      quantity = parseFloat(qtyStr);
-    }
-    unit = fractionMatch[2];
-    name = fractionMatch[3];
     return { cleanName: name, quantity, unit };
   }
 
@@ -301,20 +319,20 @@ export function aggregateIngredients(ingredients: Ingredient[]): ShoppingListIte
 
   for (const ing of ingredients) {
     const name = normalizeName(ing.name);
-    const unit = (ing.unit || "").trim();
+    const unit = (ing.unit || "").trim().toLowerCase();
     const key = `${name}|${unit}`;
     const qty = typeof ing.quantity === "number" && Number.isFinite(ing.quantity) ? ing.quantity : 1;
 
     if (!map.has(key)) {
       map.set(key, {
         name,
-        quantity: qty,
+        quantity: Math.round(qty * 1000) / 1000,
         unit,
         category: categorizeIngredient(name),
       });
     } else {
       const curr = map.get(key)!;
-      curr.quantity += qty;
+      curr.quantity = Math.round((curr.quantity + qty) * 1000) / 1000;
     }
   }
 

@@ -4,6 +4,7 @@ import React from 'react';
 import { parseISO } from 'date-fns';
 import { Check } from 'lucide-react';
 import type { ShoppingListItem } from '@/lib/shopping/aggregate';
+import { parseIngredients } from '@/types/meal';
 
 interface MealPlanDetails {
   id: string;
@@ -45,16 +46,16 @@ export function MealGroupedView({
   // Get sorted dates
   const sortedDates = Object.keys(mealPlan.meals).sort();
 
-  // Create lookups for checked and have-it states
+  // Create lookups for checked and have-it states keyed by `name|unit`
   const checkedMap = new Map(
     [...needToBuyItems, ...alreadyHaveItems].map(item => [
-      item.name.toLowerCase(),
+      `${item.name.toLowerCase()}|${item.unit.toLowerCase()}`,
       item.isChecked,
     ]),
   );
   const haveItMap = new Map(
     [...needToBuyItems, ...alreadyHaveItems].map(item => [
-      item.name.toLowerCase(),
+      `${item.name.toLowerCase()}|${item.unit.toLowerCase()}`,
       item.haveIt,
     ]),
   );
@@ -102,12 +103,7 @@ export function MealGroupedView({
 
                 if (!meal) return null;
 
-                const ingredients =
-                  (meal.ingredients as Array<{
-                    name: string;
-                    quantity?: number;
-                    unit?: string;
-                  }>) || [];
+                const ingredients = parseIngredients(meal.ingredients);
 
                 return (
                   <div key={mealType} className="px-4 py-3">
@@ -125,12 +121,9 @@ export function MealGroupedView({
                         {ingredients
                           .filter(ing => ing.name && ing.name.trim() !== '')
                           .map((ing, idx) => {
-                            const isChecked =
-                              checkedMap.get(ing.name?.toLowerCase() || '') ||
-                              false;
-                            const isHaveIt =
-                              haveItMap.get(ing.name?.toLowerCase() || '') ||
-                              false;
+                            const itemKey = `${ing.name.trim().toLowerCase()}|${(ing.unit ?? '').trim().toLowerCase()}`;
+                            const isChecked = checkedMap.get(itemKey) || false;
+                            const isHaveIt = haveItMap.get(itemKey) || false;
 
                             return (
                               <li

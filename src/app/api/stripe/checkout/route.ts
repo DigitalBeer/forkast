@@ -1,21 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireUser } from '@/lib/supabase/require-user';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
 import { stripe, STRIPE_PRICE_ID } from '@/lib/stripe';
 import { logError } from '@/lib/logger';
 
 export async function POST(req: NextRequest) {
   try {
-    const { supabase, user } = await requireUser();
-    if (!user) {
+    // Use getUser() (not getSession()) here: this route calls Stripe and writes
+    // billing columns via getSupabaseAdmin() (which bypasses RLS), so the JWT
+    // must be cryptographically verified against Supabase Auth.
+    const supabase = await createSupabaseServerClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+    if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
       .select('stripe_customer_id, subscription_status')
       .eq('id', user.id)
-      .single();
+      .maybeSingle();
+
+    if (profileError) {
+      throw profileError;
+    }
 
     if (profile?.subscription_status === 'premium') {
       return NextResponse.json(

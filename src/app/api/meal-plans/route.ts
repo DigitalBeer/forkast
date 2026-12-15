@@ -206,19 +206,21 @@ export async function GET(req: NextRequest) {
     > = {};
 
     for (const pm of plannedMeals || []) {
+      const meal = pm.meals as {
+        id: string | number;
+        name: string;
+        meal_type: string;
+        image_url?: string;
+      } | null;
+      if (!meal) continue;
+
       const date = pm.planned_for_date;
       if (!meals[date]) {
         meals[date] = {};
       }
 
-      const meal = pm.meals as {
-        id: number;
-        name: string;
-        meal_type: string;
-        image_url?: string;
-      };
       meals[date][pm.meal_type as 'breakfast' | 'lunch' | 'dinner'] = {
-        id: meal.id.toString(),
+        id: String(meal.id),
         name: meal.name,
         type: meal.meal_type,
         thumbnail: meal.image_url,

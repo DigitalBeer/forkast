@@ -42,8 +42,19 @@ export async function resizeImage(
             reject(new Error('Failed to encode resized image'));
             return;
           }
-          const outputName = file.name.replace(/\.[^.]+$/, '.webp');
-          resolve(new File([blob], outputName, { type: 'image/webp' }));
+          // Honor the blob's actual MIME type (e.g. Safari falls back to image/png
+          // when WebP encoding is unsupported) so server magic-byte checks match.
+          const outputType = blob.type || 'image/webp';
+          const ext =
+            outputType === 'image/png'
+              ? '.png'
+              : outputType === 'image/jpeg'
+                ? '.jpg'
+                : '.webp';
+          const outputName = /\.[^.]+$/.test(file.name)
+            ? file.name.replace(/\.[^.]+$/, ext)
+            : `${file.name}${ext}`;
+          resolve(new File([blob], outputName, { type: outputType }));
         },
         'image/webp',
         OUTPUT_QUALITY,

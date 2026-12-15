@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { isValid, parseISO } from 'date-fns';
+import { requireUser } from '@/lib/supabase/require-user';
 import { isValidMealId } from '@/lib/utils';
 import { logError } from '@/lib/logger';
 
@@ -22,20 +23,15 @@ export async function PUT(
     let preparedAt = new Date().toISOString();
     if (body.date !== undefined) {
       const parsed =
-        typeof body.date === 'string' ? new Date(body.date) : new Date(NaN);
-      if (Number.isNaN(parsed.getTime())) {
+        typeof body.date === 'string' ? parseISO(body.date) : new Date(NaN);
+      if (!isValid(parsed)) {
         return NextResponse.json({ error: 'Invalid date' }, { status: 400 });
       }
       preparedAt = parsed.toISOString();
     }
 
-    const supabase = await createSupabaseServerClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-
-    if (authError || !user) {
+    const { supabase, user } = await requireUser();
+    if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

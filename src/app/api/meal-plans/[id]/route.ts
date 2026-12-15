@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/supabase/require-user';
 import { logError } from '@/lib/logger';
+import { parseIngredients } from '@/types/meal';
 
 export async function GET(
   _req: NextRequest,
@@ -13,9 +14,9 @@ export async function GET(
     }
 
     const { id } = params;
-    const planId = Number.parseInt(id, 10);
+    const planId = Number(id);
 
-    if (!Number.isFinite(planId)) {
+    if (!Number.isInteger(planId) || planId <= 0) {
       return NextResponse.json({ error: 'Invalid meal plan id' }, { status: 400 });
     }
 
@@ -66,33 +67,26 @@ export async function GET(
     > = {};
 
     for (const pm of plannedMeals || []) {
+      const meal = pm.meals as {
+        id: string | number;
+        name: string;
+        meal_type: string;
+        image_url?: string;
+        ingredients?: unknown;
+      } | null;
+      if (!meal) continue;
+
       const date = pm.planned_for_date as string;
       if (!meals[date]) {
         meals[date] = {};
       }
 
-      const meal = pm.meals as { id: number; name: string; meal_type: string; image_url?: string; ingredients?: unknown };
-      
-      // Parse ingredients if they're stored as a string
-      let parsedIngredients: unknown[] = [];
-      if (meal.ingredients) {
-        if (typeof meal.ingredients === 'string') {
-          try {
-            parsedIngredients = JSON.parse(meal.ingredients);
-          } catch {
-            parsedIngredients = [];
-          }
-        } else if (Array.isArray(meal.ingredients)) {
-          parsedIngredients = meal.ingredients;
-        }
-      }
-      
       meals[date][pm.meal_type as 'breakfast' | 'lunch' | 'dinner'] = {
-        id: meal.id.toString(),
+        id: String(meal.id),
         name: meal.name,
         type: meal.meal_type,
         thumbnail: meal.image_url,
-        ingredients: parsedIngredients,
+        ingredients: parseIngredients(meal.ingredients),
       };
     }
 
@@ -123,9 +117,9 @@ export async function DELETE(
     }
 
     const { id } = params;
-    const planId = Number.parseInt(id, 10);
+    const planId = Number(id);
 
-    if (!Number.isFinite(planId)) {
+    if (!Number.isInteger(planId) || planId <= 0) {
       return NextResponse.json({ error: 'Invalid meal plan id' }, { status: 400 });
     }
 

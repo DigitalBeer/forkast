@@ -31,8 +31,8 @@ function parseTags(value: unknown): string[] {
     : [];
 }
 
-/** Only http(s) URLs are stored, so they are safe to render as links. */
-function parseSourceUrl(value: unknown): string | null {
+/** Only http(s) URLs are stored, so they are safe to render as links/images. */
+function parseHttpUrl(value: unknown): string | null {
   return isHttpUrl(value) ? value : null;
 }
 
@@ -108,11 +108,10 @@ export async function PATCH(req: NextRequest) {
     }
     if (body.tags !== undefined) updates.tags = parseTags(body.tags);
     if (body.sourceUrl !== undefined) {
-      updates.source_url = parseSourceUrl(body.sourceUrl);
+      updates.source_url = parseHttpUrl(body.sourceUrl);
     }
     if (body.image_url !== undefined) {
-      updates.image_url =
-        typeof body.image_url === 'string' ? body.image_url : null;
+      updates.image_url = parseHttpUrl(body.image_url);
     }
 
     const { data: meal, error: updateError } = await supabase
@@ -177,9 +176,9 @@ export async function POST(req: NextRequest) {
       instructions:
         typeof body.instructions === 'string' ? body.instructions : null,
       tags: parseTags(body.tags),
-      source_url: parseSourceUrl(body.sourceUrl),
-      ...(body.image_url === null || typeof body.image_url === 'string'
-        ? { image_url: body.image_url }
+      source_url: parseHttpUrl(body.sourceUrl),
+      ...(body.image_url !== undefined
+        ? { image_url: parseHttpUrl(body.image_url) }
         : {}),
     };
 

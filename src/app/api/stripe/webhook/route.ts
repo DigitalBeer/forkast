@@ -97,6 +97,25 @@ export async function POST(req: NextRequest) {
         const session = event.data.object as Stripe.Checkout.Session;
         const userId = session.metadata?.supabase_user_id;
 
+        if (session.mode !== 'subscription') {
+          logWarn(
+            'POST /api/stripe/webhook',
+            `Ignoring non-subscription checkout session ${session.id} (mode: ${session.mode})`,
+          );
+          break;
+        }
+
+        if (
+          session.payment_status !== 'paid' &&
+          session.payment_status !== 'no_payment_required'
+        ) {
+          logWarn(
+            'POST /api/stripe/webhook',
+            `Ignoring unpaid checkout session ${session.id} (payment_status: ${session.payment_status})`,
+          );
+          break;
+        }
+
         if (!userId) {
           // A customer paid but cannot be matched to a user -- needs a human.
           logError(
@@ -136,11 +155,17 @@ export async function POST(req: NextRequest) {
           ? 'premium'
           : 'free';
 
-        // Present on the pinned API version (see src/lib/stripe.ts); newer
-        // API versions move it onto subscription items.
-        const periodEnd = (
-          subscription as unknown as { current_period_end?: number }
-        ).current_period_end;
+        // Top-level on older API versions (acacia); moved onto subscription
+        // items on 2025-03-31.basil+. Webhook endpoints use their own Dashboard
+        // API version, so support both shapes.
+        const periodEnd =
+          (subscription as unknown as { current_period_end?: number })
+            .current_period_end ??
+          (
+            subscription.items?.data?.[0] as unknown as
+              | { current_period_end?: number }
+              | undefined
+          )?.current_period_end;
 
         await updateProfile(supabaseAdmin, profileId, {
           subscription_status: status,
@@ -201,10 +226,13 @@ export async function POST(req: NextRequest) {
     // Un-record the event so Stripe's retry is processed instead of being
     // short-circuited as a duplicate.
     try {
-      await supabaseAdmin
+      const { error: cleanupError } = await supabaseAdmin
         .from('stripe_webhook_events')
         .delete()
         .eq('id', event.id);
+      if (cleanupError) {
+        logError('POST /api/stripe/webhook (dedupe cleanup)', cleanupError);
+      }
     } catch (cleanupError) {
       logError('POST /api/stripe/webhook (dedupe cleanup)', cleanupError);
     }

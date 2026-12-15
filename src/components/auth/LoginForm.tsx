@@ -7,7 +7,9 @@ import { useAuthStore } from "@/store/auth";
 
 /** Only same-site paths are allowed as a post-login destination. */
 function safeNextPath(next: string | null): string | null {
-  if (!next || !next.startsWith("/") || next.startsWith("//")) return null;
+  if (!next || !next.startsWith("/") || next.startsWith("//") || next.includes("\\")) {
+    return null;
+  }
   return next;
 }
 

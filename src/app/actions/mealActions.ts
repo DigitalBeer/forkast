@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath as nextRevalidatePath } from "next/cache";
+import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/supabase/require-user";
 import { isValidMealId } from "@/lib/utils";
 import { hasReachedMealLimit, MEAL_LIMIT_MESSAGE } from "@/lib/subscription";
@@ -25,22 +25,26 @@ export interface DuplicateMealResponse {
   meal?: Meal;
 }
 
-type Dependencies = { revalidatePath: (path: string) => void };
-const defaultDependencies: Dependencies = { revalidatePath: nextRevalidatePath };
-
 /** Storage path of an image in our bucket, or null for external/absent URLs. */
 function storagePathFromUrl(imageUrl: unknown, userId: string): string | null {
   if (typeof imageUrl !== "string") return null;
   const marker = `/storage/v1/object/public/${MEAL_IMAGES_BUCKET}/`;
   const index = imageUrl.indexOf(marker);
   if (index === -1) return null;
-  const path = decodeURIComponent(imageUrl.slice(index + marker.length));
+  // Strip query string / fragment before decoding so cache-busters don't break removal.
+  const rawSegment = imageUrl.slice(index + marker.length).split(/[?#]/)[0];
+  let path: string;
+  try {
+    path = decodeURIComponent(rawSegment);
+  } catch {
+    return null;
+  }
+  if (path.includes("..") || path.includes("\\")) return null;
   return path.startsWith(`${userId}/`) ? path : null;
 }
 
 export async function deleteMealAction(
   mealId: string,
-  dependencies: Dependencies = defaultDependencies,
 ): Promise<DeleteMealResponse> {
   if (!isValidMealId(mealId)) {
     return { success: false, error: "Invalid meal ID provided.", mealId };
@@ -78,7 +82,7 @@ export async function deleteMealAction(
       if (storageError) logError("deleteMealAction (image cleanup)", storageError);
     }
 
-    dependencies.revalidatePath("/meals");
+    revalidatePath("/meals");
     return { success: true, mealId };
   } catch (error) {
     logError("deleteMealAction", error);
@@ -92,7 +96,6 @@ export async function deleteMealAction(
 
 export async function duplicateMealAction(
   mealId: string,
-  dependencies: Dependencies = defaultDependencies,
 ): Promise<DuplicateMealResponse> {
   if (!isValidMealId(mealId)) {
     return { success: false, error: "Invalid meal ID provided." };
@@ -134,7 +137,7 @@ export async function duplicateMealAction(
 
     if (insertError) throw insertError;
 
-    dependencies.revalidatePath("/meals");
+    revalidatePath("/meals");
     return {
       success: true,
       meal: {

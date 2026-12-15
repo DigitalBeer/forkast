@@ -18,9 +18,9 @@ export async function GET(req: NextRequest) {
     }
 
     const mealPlanIdNum = Number(mealPlanIdParam);
-    if (!Number.isFinite(mealPlanIdNum) || mealPlanIdNum <= 0) {
+    if (!Number.isInteger(mealPlanIdNum) || mealPlanIdNum <= 0) {
       return NextResponse.json(
-        { error: 'mealPlanId must be a positive number' },
+        { error: 'mealPlanId must be a positive integer' },
         { status: 400 }
       );
     }
@@ -83,9 +83,15 @@ export async function GET(req: NextRequest) {
     }
 
     try {
-      const items = aggregateFromMeals(
-        meals.map((m) => ({ id: m.id, name: m.name, ingredients: m.ingredients }))
-      );
+      // Preserve multiplicity: if a meal appears in multiple slots during the
+      // week, its ingredients must be counted once per planned occurrence.
+      const mealsById = new Map(meals.map((m) => [String(m.id), m]));
+      const plannedMealEntries = planned
+        .map((p) => mealsById.get(String(p.meal_id)))
+        .filter((m): m is NonNullable<typeof m> => Boolean(m))
+        .map((m) => ({ id: m.id, name: m.name, ingredients: m.ingredients }));
+
+      const items = aggregateFromMeals(plannedMealEntries);
 
       if (items.length === 0) {
         return NextResponse.json({ error: 'No ingredients found for this plan' }, { status: 404 });
@@ -98,7 +104,7 @@ export async function GET(req: NextRequest) {
       }, { status: 200 });
     } catch (err) {
       if (err instanceof IngredientFormatError) {
-        logError(`[${requestId}] IngredientFormatError`, err.message);
+        logError(`[${requestId}] IngredientFormatError`, err);
         return NextResponse.json({ error: 'Invalid ingredient data format', details: err.message }, { status: 422 });
       }
       logError(`[${requestId}] Unexpected aggregation error`, err);

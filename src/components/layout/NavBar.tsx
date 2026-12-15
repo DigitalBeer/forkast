@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { User, LogIn, Menu, X } from 'lucide-react';
 import { useAuthStore } from '@/store/auth';
 import { createClient } from '@/lib/supabase/client';
@@ -43,6 +44,7 @@ const linkClass = (active: boolean) =>
 export function NavBar() {
   const pathname = usePathname();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const user = useAuthStore(s => s.user);
   const logout = useAuthStore(s => s.logout);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -60,6 +62,7 @@ export function NavBar() {
   const handleLogout = async () => {
     const supabase = createClient();
     await supabase.auth.signOut();
+    queryClient.clear();
     logout();
     router.push('/login');
   };

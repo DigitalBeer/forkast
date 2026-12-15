@@ -135,6 +135,33 @@ describe('resizeImage', () => {
     expect(result.type).toBe('image/webp');
   });
 
+  it('matches actual blob MIME type when browser falls back to PNG', async () => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(
+      (cb: BlobCallback) => {
+        cb(new Blob(['png-bytes'], { type: 'image/png' }));
+      },
+    );
+
+    const MockImage = vi.fn().mockImplementation(function (
+      this: HTMLImageElement,
+    ) {
+      Object.defineProperty(this, 'width', { value: 2400, writable: true });
+      Object.defineProperty(this, 'height', { value: 1800, writable: true });
+      setTimeout(() => {
+        if (this.onload) this.onload(new Event('load'));
+      }, 0);
+      return this;
+    }) as unknown as typeof window.Image;
+
+    vi.stubGlobal('Image', MockImage);
+
+    const file = createImageFile(2400, 1800);
+    const result = await resizeImage(file, 1200, 900);
+
+    expect(result.type).toBe('image/png');
+    expect(result.name).toMatch(/\.png$/);
+  });
+
   it('rejects with error when canvas context is unavailable', async () => {
     // Override getContext to return null
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);

@@ -50,23 +50,30 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Whole-word, case-insensitive, allowing a plural ("mushroom" ~ "mushrooms"). */
-function mentions(text: string, word: string): boolean {
-  const w = word.trim().toLowerCase().replace(/[-_]+/g, ' ');
-  if (!w) return false;
-  return new RegExp(`\\b${escapeRegExp(w)}(?:e?s)?\\b`, 'i').test(text);
+function compileWordPatterns(words: string[]): RegExp[] {
+  const patterns: RegExp[] = [];
+  for (const word of words) {
+    const w = word.trim().toLowerCase().replace(/[-_]+/g, ' ');
+    if (!w) continue;
+    patterns.push(new RegExp(`\\b${escapeRegExp(w)}(?:e?s)?\\b`, 'i'));
+  }
+  return patterns;
 }
 
 /** True if any of the meal's ingredients is one the user dislikes. */
 export function containsDisliked(meal: SuggestionMeal, disliked: string[]): boolean {
+  const patterns = compileWordPatterns(disliked);
+  if (patterns.length === 0) return false;
   const ingredients = meal.ingredient_names ?? [];
-  return disliked.some(d => ingredients.some(name => mentions(name, d)));
+  return patterns.some(pattern => ingredients.some(name => pattern.test(name)));
 }
 
 /** How many of the user's favourite styles the meal's name or tags mention. */
 export function styleScore(meal: SuggestionMeal, styles: string[]): number {
+  const patterns = compileWordPatterns(styles);
+  if (patterns.length === 0) return 0;
   const haystack = `${meal.name} ${meal.tags.join(' ')}`;
-  return styles.filter(style => mentions(haystack, style)).length;
+  return patterns.filter(pattern => pattern.test(haystack)).length;
 }
 
 /** Keep meals matching the requested meal types and any dietary tag (case-insensitive). */
@@ -76,15 +83,17 @@ export function filterMeals(
 ): SuggestionMeal[] {
   const mealTypes = (filters.mealTypes ?? []).map(t => t.toLowerCase());
   const dietaryTypes = (filters.dietaryTypes ?? []).map(t => t.toLowerCase());
-
-  const disliked = filters.excludeIngredients ?? [];
+  const dislikedPatterns = compileWordPatterns(filters.excludeIngredients ?? []);
 
   return meals.filter(meal => {
     if (mealTypes.length > 0 && !mealTypes.includes((meal.meal_type ?? '').toLowerCase())) {
       return false;
     }
-    if (disliked.length > 0 && containsDisliked(meal, disliked)) {
-      return false;
+    if (dislikedPatterns.length > 0) {
+      const ingredients = meal.ingredient_names ?? [];
+      if (dislikedPatterns.some(pattern => ingredients.some(name => pattern.test(name)))) {
+        return false;
+      }
     }
     if (dietaryTypes.length === 0) return true;
     return meal.tags.some(tag => dietaryTypes.includes(tag.toLowerCase()));
@@ -109,16 +118,25 @@ export function rankMeals(
   scores: Record<string, number>,
   preferredStyles: string[] = [],
 ): SuggestionMeal[] {
-  const lastPrepared = (meal: SuggestionMeal) =>
-    meal.last_prepared ? new Date(meal.last_prepared).getTime() : 0;
-  const preference = (meal: SuggestionMeal) =>
-    (scores[meal.id] ?? 0) + styleScore(meal, preferredStyles);
+  const stylePatterns = compileWordPatterns(preferredStyles);
 
-  return [...meals].sort((a, b) => {
-    const byRecency = lastPrepared(a) - lastPrepared(b);
-    if (byRecency !== 0) return byRecency;
-    return preference(b) - preference(a);
+  // Precompute sort keys once per meal (avoids recompiling RegExps inside sort).
+  const decorated = meals.map(meal => {
+    const rawTime = meal.last_prepared ? new Date(meal.last_prepared).getTime() : 0;
+    const lastPrepared = Number.isFinite(rawTime) ? rawTime : 0;
+    const haystack = stylePatterns.length > 0 ? `${meal.name} ${meal.tags.join(' ')}` : '';
+    const styleBonus = stylePatterns.filter(pattern => pattern.test(haystack)).length;
+    const preference = (scores[meal.id] ?? 0) + styleBonus;
+    return { meal, lastPrepared, preference };
   });
+
+  decorated.sort((a, b) => {
+    const byRecency = a.lastPrepared - b.lastPrepared;
+    if (byRecency !== 0) return byRecency;
+    return b.preference - a.preference;
+  });
+
+  return decorated.map(entry => entry.meal);
 }
 
 export function buildSuggestions(

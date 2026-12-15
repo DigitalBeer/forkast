@@ -11,7 +11,10 @@ export default function OnboardingPageClient() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const next = searchParams.get('next');
-  const returnTo = next && next.startsWith('/') && !next.startsWith('//') ? next : null;
+  const returnTo =
+    next && next.startsWith('/') && !next.startsWith('//') && !next.includes('\\')
+      ? next
+      : null;
 
   const finish = async () => {
     if (!returnTo) {
