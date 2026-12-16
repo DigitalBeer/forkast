@@ -411,6 +411,14 @@ alter table public.user_staples alter column household_id set not null;
 alter table public.tags alter column household_id set not null;
 alter table public.meal_plan_shares alter column household_id set not null;
 
+alter table public.meals alter column household_id set default public.resolve_active_household_id();
+alter table public.meal_plans alter column household_id set default public.resolve_active_household_id();
+alter table public.planned_meals alter column household_id set default public.resolve_active_household_id();
+alter table public.meal_history alter column household_id set default public.resolve_active_household_id();
+alter table public.user_staples alter column household_id set default public.resolve_active_household_id();
+alter table public.tags alter column household_id set default public.resolve_active_household_id();
+alter table public.meal_plan_shares alter column household_id set default public.resolve_active_household_id();
+
 -- Feature #1 tables: shopping_list_item_states & shopping_list_custom_items
 do $$
 begin
@@ -427,6 +435,9 @@ begin
 
     alter table public.shopping_list_item_states
       alter column household_id set not null;
+
+    alter table public.shopping_list_item_states
+      alter column household_id set default public.resolve_active_household_id();
 
     create index if not exists idx_shopping_list_item_states_hh_plan
       on public.shopping_list_item_states (household_id, meal_plan_id);
@@ -445,6 +456,9 @@ begin
 
     alter table public.shopping_list_custom_items
       alter column household_id set not null;
+
+    alter table public.shopping_list_custom_items
+      alter column household_id set default public.resolve_active_household_id();
 
     create index if not exists idx_shopping_list_custom_items_hh_plan
       on public.shopping_list_custom_items (household_id, meal_plan_id);
@@ -608,6 +622,7 @@ create policy "Household members can view meals"
   on public.meals for select to authenticated
   using (household_id in (select public.user_household_ids()));
 
+drop policy if exists "Users can create their own meals" on public.meals;
 drop policy if exists "Users can insert their own meals" on public.meals;
 drop policy if exists "Household members can insert meals" on public.meals;
 create policy "Household members can insert meals"
