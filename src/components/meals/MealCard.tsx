@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { type Meal } from "@/types/meal";
 import {
@@ -27,17 +28,21 @@ interface MealCardProps {
 export function MealCard({ meal, className, onEdit, onDelete, onAddToPlan, onDuplicate }: MealCardProps) {
   return (
     <Card data-testid="meal-card" className={cn("relative group", className)}>
-      <MealImage
-        src={meal.image_url}
-        alt={meal.name}
-        size="card"
-        mealName={meal.name}
-        mealType={meal.meal_type}
-        className="rounded-t-md rounded-b-none"
-      />
+      <Link href={`/meals/${meal.id}`} className="block group/link">
+        <MealImage
+          src={meal.image_url}
+          alt={meal.name}
+          size="card"
+          mealName={meal.name}
+          mealType={meal.meal_type}
+          className="rounded-t-md rounded-b-none"
+        />
+      </Link>
       <CardHeader className="pb-2">
         <CardTitle className="flex items-center justify-between gap-2 text-base font-semibold">
-          <span>{meal.name}</span>
+          <Link href={`/meals/${meal.id}`} className="hover:text-primary hover:underline truncate">
+            {meal.name}
+          </Link>
           <Button
               variant="ghost"
               size="icon"

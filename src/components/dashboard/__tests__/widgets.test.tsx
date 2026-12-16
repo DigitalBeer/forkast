@@ -14,11 +14,11 @@ describe('Dashboard widgets', () => {
   });
 
   describe('UpcomingWeeksCard', () => {
-    it('renders planned status and Plan now links for unplanned weeks', () => {
+    it('renders planned status, View/Edit links, and Plan now links for unplanned weeks', () => {
       render(
         <UpcomingWeeksCard
           weeks={[
-            { start: '2026-10-05', end: '2026-10-11', label: 'Oct 5 - Oct 11', hasPlans: true },
+            { start: '2026-10-05', end: '2026-10-11', label: 'Oct 5 - Oct 11', hasPlans: true, planId: '42' },
             { start: '2026-10-12', end: '2026-10-18', label: 'Oct 12 - Oct 18', hasPlans: false },
           ]}
         />,
@@ -26,6 +26,8 @@ describe('Dashboard widgets', () => {
 
       expect(screen.getByText('This Week')).toBeInTheDocument();
       expect(screen.getByText('✓ Planned')).toBeInTheDocument();
+      expect(screen.getByRole('link', { name: 'View plan' })).toHaveAttribute('href', '/meal-plans/42');
+      expect(screen.getByRole('link', { name: 'Edit' })).toHaveAttribute('href', '/planner?start=2026-10-05');
       expect(screen.getByText('Next Week')).toBeInTheDocument();
       expect(screen.getByText('No plan')).toBeInTheDocument();
 

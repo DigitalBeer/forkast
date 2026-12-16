@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createFakeSupabase } from '../../../../../tests/helpers/fake-supabase';
 
 const { requireUserMock, saveWeekPlanMock } = vi.hoisted(() => ({
@@ -12,7 +12,7 @@ vi.mock('@/lib/meal-plan/save-plan', async importOriginal => ({
   saveWeekPlan: saveWeekPlanMock,
 }));
 
-import { POST } from '../route';
+import { GET, POST } from '../route';
 
 function signedInWith(results: Parameters<typeof createFakeSupabase>[0]) {
   const fake = createFakeSupabase(results);
@@ -110,5 +110,91 @@ describe('POST /api/meal-plans', () => {
     const json = await response.json();
     expect(response.status).toBe(500);
     expect(json.error).toBe('Failed to save meal plan');
+  });
+});
+
+function get(url = 'http://localhost/api/meal-plans') {
+  const req = { nextUrl: new URL(url) } as unknown as import('next/server').NextRequest;
+  return GET(req);
+}
+
+describe('GET /api/meal-plans', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers();
+    // Wednesday 2024-01-10
+    vi.setSystemTime(new Date(2024, 0, 10, 12, 0, 0));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('prefers the plan covering today over newer plans for future weeks', async () => {
+    const fake = signedInWith({
+      meal_plans: [
+        { data: { id: 10, start_date: '2024-01-08', end_date: '2024-01-14' } },
+      ],
+      planned_meals: [{ data: [] }],
+    });
+
+    const res = await get();
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.id).toBe('10');
+    expect(fake.calls('meal_plans', 'lte')).toEqual([['start_date', '2024-01-10']]);
+    expect(fake.calls('meal_plans', 'gte')).toEqual([['end_date', '2024-01-10']]);
+  });
+
+  it('falls back to nearest upcoming plan when no plan covers today', async () => {
+    const fake = signedInWith({
+      meal_plans: [
+        { data: null },
+        { data: { id: 22, start_date: '2024-01-15', end_date: '2024-01-21' } },
+      ],
+      planned_meals: [{ data: [] }],
+    });
+
+    const res = await get();
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.id).toBe('22');
+    expect(fake.calls('meal_plans', 'gt')).toEqual([['start_date', '2024-01-10']]);
+  });
+
+  it('falls back to most recent past plan when neither current nor upcoming exist', async () => {
+    const fake = signedInWith({
+      meal_plans: [
+        { data: null },
+        { data: null },
+        { data: { id: 5, start_date: '2024-01-01', end_date: '2024-01-07' } },
+      ],
+      planned_meals: [{ data: [] }],
+    });
+
+    const res = await get();
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.id).toBe('5');
+    expect(fake.calls('meal_plans', 'lt')).toEqual([['start_date', '2024-01-10']]);
+  });
+
+  it('looks up exact weekStart when provided', async () => {
+    const fake = signedInWith({
+      meal_plans: [
+        { data: { id: 33, start_date: '2024-02-05', end_date: '2024-02-11' } },
+      ],
+      planned_meals: [{ data: [] }],
+    });
+
+    const res = await get('http://localhost/api/meal-plans?weekStart=2024-02-05');
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.id).toBe('33');
+    expect(fake.calls('meal_plans', 'eq')).toContainEqual(['start_date', '2024-02-05']);
   });
 });

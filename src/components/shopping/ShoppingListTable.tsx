@@ -54,9 +54,10 @@ export function ShoppingListTable({
         return quantity.toFixed(2).replace(/\.?0+$/, '');
     };
 
-    const renderTable = (items: ExtendedItem[], showHaveIt: boolean) => {
+    const renderTable = (items: ExtendedItem[], haveItAction: 'mark-have' | 'mark-need' | 'none') => {
         const groups = groupByCategory(items);
         const sortedCategories = CATEGORY_ORDER.filter((cat) => groups[cat]?.length > 0);
+        const showActionColumn = haveItAction !== 'none';
 
         if (items.length === 0) {
             return (
@@ -73,8 +74,10 @@ export function ShoppingListTable({
                             <th className="py-2 px-3 font-medium text-gray-700">Item</th>
                             <th className="py-2 px-3 font-medium text-gray-700 text-right w-20">Qty</th>
                             <th className="py-2 px-3 font-medium text-gray-700 w-24">Unit</th>
-                            {showHaveIt && (
-                                <th className="py-2 px-3 font-medium text-gray-700 text-center w-24">Have it?</th>
+                            {showActionColumn && (
+                                <th className="py-2 px-3 font-medium text-gray-700 text-center w-28">
+                                    {haveItAction === 'mark-have' ? 'Have it?' : 'Action'}
+                                </th>
                             )}
                         </tr>
                     </thead>
@@ -83,7 +86,7 @@ export function ShoppingListTable({
                             <React.Fragment key={category}>
                                 {/* Category Header */}
                                 <tr className="bg-gray-50">
-                                    <td colSpan={showHaveIt ? 5 : 4} className="py-2 px-3 font-medium text-gray-600">
+                                    <td colSpan={showActionColumn ? 5 : 4} className="py-2 px-3 font-medium text-gray-600">
                                         {CATEGORY_LABELS[category] || category}
                                     </td>
                                 </tr>
@@ -111,13 +114,18 @@ export function ShoppingListTable({
                                             {formatQuantity(item.quantity)}
                                         </td>
                                         <td className="py-2 px-3 text-gray-500">{item.unit || '-'}</td>
-                                        {showHaveIt && (
+                                        {showActionColumn && (
                                             <td className="py-2 px-3 text-center">
                                                 <button
+                                                    type="button"
                                                     onClick={() => onToggleHaveIt(`${item.name.toLowerCase()}|${item.unit?.toLowerCase() || ''}`)}
-                                                    className="text-xs px-2 py-1 rounded bg-gray-100 hover:bg-green-100 text-gray-600 hover:text-green-700 transition-colors"
+                                                    className={`text-xs px-2 py-1 rounded transition-colors ${
+                                                        haveItAction === 'mark-have'
+                                                            ? 'bg-gray-100 hover:bg-green-100 text-gray-600 hover:text-green-700'
+                                                            : 'bg-gray-100 hover:bg-blue-100 text-gray-600 hover:text-blue-700'
+                                                    }`}
                                                 >
-                                                    Have it?
+                                                    {haveItAction === 'mark-have' ? 'Have it?' : 'Need to buy'}
                                                 </button>
                                             </td>
                                         )}
@@ -141,7 +149,7 @@ export function ShoppingListTable({
                         <span className="text-sm font-normal text-blue-700">({needToBuyItems.length})</span>
                     </h2>
                 </div>
-                <div className="p-4">{renderTable(needToBuyItems, true)}</div>
+                <div className="p-4">{renderTable(needToBuyItems, 'mark-have')}</div>
             </div>
 
             {/* Already Have Section */}
@@ -161,13 +169,13 @@ export function ShoppingListTable({
                         <ChevronDown className="w-5 h-5 text-green-600" />
                     )}
                 </button>
-                {haveItExpanded && <div className="p-4">{renderTable(alreadyHaveItems, false)}</div>}
+                {haveItExpanded && <div className="p-4">{renderTable(alreadyHaveItems, 'mark-need')}</div>}
             </div>
 
             {/* Print Section */}
             <div className="hidden print:block">
                 <h2 className="font-bold text-lg mb-2">Shopping List</h2>
-                {renderTable([...needToBuyItems, ...alreadyHaveItems], false)}
+                {renderTable([...needToBuyItems, ...alreadyHaveItems], 'none')}
             </div>
         </div>
     );

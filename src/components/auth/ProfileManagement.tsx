@@ -6,7 +6,16 @@ import { useAuthStore } from "@/store/auth";
 import Link from "next/link";
 import { Crown, Key, Settings, Mail, Edit2, Check, X } from "lucide-react";
 
-import { DIETARY_OPTIONS, normalizeDietaryPreferences } from "@/lib/data/dietary-options";
+import { DIETARY_OPTIONS, normalizeDietaryPreferences, type UserPreferences } from "@/lib/data/dietary-options";
+import { SettingsTabs } from "@/components/settings/SettingsTabs";
+import DislikedIngredientsStep from "@/components/onboarding/DislikedIngredientsStep";
+import MealTypeStep from "@/components/onboarding/MealTypeStep";
+
+const EMPTY_MEAL_TYPE_PREFS: UserPreferences["mealTypePreferences"] = {
+  breakfast: [],
+  lunch: [],
+  dinner: [],
+};
 
 
 export default function ProfileManagement() {
@@ -15,6 +24,10 @@ export default function ProfileManagement() {
   const [fullName, setFullName] = useState("");
   const [subscriptionStatus, setSubscriptionStatus] = useState<"free" | "premium">("free");
   const [dietaryPreferences, setDietaryPreferences] = useState<string[]>([]);
+  const [dislikedIngredients, setDislikedIngredients] = useState<string[]>([]);
+  const [mealTypePreferences, setMealTypePreferences] =
+    useState<UserPreferences["mealTypePreferences"]>(EMPTY_MEAL_TYPE_PREFS);
+  const [measurementSystem, setMeasurementSystem] = useState<"metric" | "imperial">("metric");
   const [loading, setLoading] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [message, setMessage] = useState<string | null>(null);
@@ -67,6 +80,14 @@ export default function ProfileManagement() {
       setFullName(data.full_name || "");
       setSubscriptionStatus(data.subscription_status || "free");
       setDietaryPreferences(normalizeDietaryPreferences(data.dietary_preferences));
+      setDislikedIngredients(Array.isArray(data.disliked_ingredients) ? data.disliked_ingredients : []);
+      const mtp = (data.meal_type_preferences ?? {}) as Partial<UserPreferences["mealTypePreferences"]>;
+      setMealTypePreferences({
+        breakfast: Array.isArray(mtp.breakfast) ? mtp.breakfast : [],
+        lunch: Array.isArray(mtp.lunch) ? mtp.lunch : [],
+        dinner: Array.isArray(mtp.dinner) ? mtp.dinner : [],
+      });
+      setMeasurementSystem(data.measurement_system === "imperial" ? "imperial" : "metric");
     }
     setInitialLoading(false);
   }, [user]);
@@ -91,6 +112,9 @@ export default function ProfileManagement() {
       .update({
         full_name: fullName,
         dietary_preferences: normalizeDietaryPreferences(dietaryPreferences),
+        disliked_ingredients: dislikedIngredients,
+        meal_type_preferences: mealTypePreferences,
+        measurement_system: measurementSystem,
         updated_at: new Date().toISOString(),
       })
       .eq("id", user.id);
@@ -178,8 +202,10 @@ export default function ProfileManagement() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto p-4 space-y-6">
-      <h1 className="text-2xl font-bold text-gray-900">Profile Settings</h1>
+    <div className="max-w-4xl mx-auto">
+      <SettingsTabs />
+      <div className="max-w-2xl space-y-6">
+        <h1 className="text-2xl font-bold text-gray-900">Profile Settings</h1>
 
       {/* Subscription Status Card */}
       <div className="bg-white rounded-lg shadow border p-4 flex items-center justify-between">
@@ -342,11 +368,51 @@ export default function ProfileManagement() {
             </p>
           </div>
 
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-gray-700">Disliked ingredients &amp; favourite meal styles</span>
-            <Link href="/onboarding?next=/profile" className="text-primary hover:underline font-medium">
-              Edit
-            </Link>
+          {/* Measurement System */}
+          <div className="mb-6">
+            <label className="block text-sm font-medium mb-2">Measurement System</label>
+            <div className="flex gap-4">
+              <label className="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                <input
+                  type="radio"
+                  name="measurementSystem"
+                  value="metric"
+                  checked={measurementSystem === "metric"}
+                  onChange={() => setMeasurementSystem("metric")}
+                  data-testid="measurement-metric"
+                  className="text-primary focus:ring-primary"
+                />
+                Metric (g, ml, °C)
+              </label>
+              <label className="inline-flex items-center gap-2 text-sm text-gray-700 cursor-pointer">
+                <input
+                  type="radio"
+                  name="measurementSystem"
+                  value="imperial"
+                  checked={measurementSystem === "imperial"}
+                  onChange={() => setMeasurementSystem("imperial")}
+                  data-testid="measurement-imperial"
+                  className="text-primary focus:ring-primary"
+                />
+                Imperial (oz, cups, °F)
+              </label>
+            </div>
+          </div>
+
+          {/* Disliked Ingredients */}
+          <div className="border-t pt-4 mb-6">
+            <DislikedIngredientsStep
+              selected={dislikedIngredients}
+              onChange={setDislikedIngredients}
+            />
+          </div>
+
+          {/* Meal Style Preferences */}
+          <div className="border-t pt-4">
+            <MealTypeStep
+              selected={mealTypePreferences}
+              onChange={setMealTypePreferences}
+            />
           </div>
         </div>
         {error && <p className="text-red-600 text-sm" data-testid="profile-error">{error}</p>}
@@ -382,6 +448,7 @@ export default function ProfileManagement() {
             Change Password
           </Link>
         </div>
+      </div>
       </div>
     </div>
   );

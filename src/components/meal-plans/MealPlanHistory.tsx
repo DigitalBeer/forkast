@@ -205,7 +205,7 @@ export function MealPlanHistory() {
               <div className="text-center py-12">
                 <p className="text-muted-foreground font-serif">No saved meal plans yet.</p>
                 <Link
-                  href="/plan"
+                  href="/planner"
                   className="inline-flex items-center mt-4 px-6 py-3 bg-cookbook-terracotta text-white font-serif rounded-md hover:bg-cookbook-terracotta/90 transition-colors"
                 >
                   Create a Meal Plan

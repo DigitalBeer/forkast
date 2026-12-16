@@ -23,7 +23,7 @@ export function createFakeSupabase(
 
   const methods = [
     'select', 'insert', 'update', 'upsert', 'delete', 'eq', 'neq', 'in', 'gte',
-    'lte', 'not', 'order', 'limit', 'range', 'single', 'maybeSingle',
+    'lte', 'gt', 'lt', 'not', 'order', 'limit', 'range', 'single', 'maybeSingle',
   ];
 
   function chainFor(table: string) {

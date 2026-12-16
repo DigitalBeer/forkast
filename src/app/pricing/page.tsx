@@ -1,16 +1,32 @@
 'use client';
 
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
-import { Check, Loader2 } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import { Check, Loader2, Info } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/auth';
+import { useSubscription } from '@/hooks/useSubscription';
 import {
   FREE_FEATURES,
   FREE_TIER_MEAL_LIMIT,
   PREMIUM_FEATURES,
   PREMIUM_PRICE_LABEL,
 } from '@/lib/subscription';
+
+function CheckoutCanceledBanner() {
+  const searchParams = useSearchParams();
+  if (searchParams.get('canceled') !== 'true') return null;
+
+  return (
+    <div className="max-w-3xl mx-auto mb-8 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 flex items-center gap-3">
+      <Info className="w-5 h-5 text-blue-600 flex-shrink-0" aria-hidden="true" />
+      <p className="text-sm text-blue-900">
+        Checkout was canceled — you haven&apos;t been charged.
+      </p>
+    </div>
+  );
+}
 
 const plans = [
   {
@@ -41,6 +57,7 @@ const plans = [
 
 export default function PricingPage() {
   const user = useAuthStore(s => s.user);
+  const { isPremium } = useSubscription();
   const [checkingOut, setCheckingOut] = useState(false);
 
   const startCheckout = async () => {
@@ -70,6 +87,10 @@ export default function PricingPage() {
             Start free and upgrade when you&apos;re ready. No hidden fees, cancel anytime.
           </p>
         </div>
+
+        <Suspense fallback={null}>
+          <CheckoutCanceledBanner />
+        </Suspense>
 
         {/* Pricing Cards */}
         <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto mb-16">
@@ -107,15 +128,29 @@ export default function PricingPage() {
               </div>
 
               {'checkout' in plan && plan.checkout && user ? (
-                <button
-                  type="button"
-                  onClick={startCheckout}
-                  disabled={checkingOut}
-                  className="flex w-full items-center justify-center gap-2 py-3 px-6 rounded-lg font-semibold transition-colors mb-6 bg-primary text-white hover:bg-primary/90 disabled:opacity-60"
-                >
-                  {checkingOut && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {plan.cta}
-                </button>
+                isPremium ? (
+                  <div className="mb-6 space-y-2">
+                    <div className="w-full text-center py-2.5 px-6 rounded-lg font-semibold bg-green-50 text-green-800 border border-green-200">
+                      Current Plan
+                    </div>
+                    <Link
+                      href="/account"
+                      className="block w-full text-center py-2.5 px-6 rounded-lg font-medium border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors"
+                    >
+                      Manage Billing
+                    </Link>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={startCheckout}
+                    disabled={checkingOut}
+                    className="flex w-full items-center justify-center gap-2 py-3 px-6 rounded-lg font-semibold transition-colors mb-6 bg-primary text-white hover:bg-primary/90 disabled:opacity-60"
+                  >
+                    {checkingOut && <Loader2 className="h-4 w-4 animate-spin" />}
+                    {plan.cta}
+                  </button>
+                )
               ) : (
                 <Link
                   href={plan.ctaLink}

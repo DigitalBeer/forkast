@@ -8,6 +8,7 @@ export interface UpcomingWeekSummary {
   end: string;
   label: string;
   hasPlans: boolean;
+  planId?: string;
 }
 
 interface UpcomingWeeksCardProps {
@@ -49,7 +50,24 @@ export function UpcomingWeeksCard({ weeks }: UpcomingWeeksCardProps) {
             >
               {week.hasPlans ? '✓ Planned' : 'No plan'}
             </p>
-            {!week.hasPlans && (
+            {week.hasPlans ? (
+              <div className="mt-1 flex items-center gap-3">
+                {week.planId && (
+                  <Link
+                    href={`/meal-plans/${week.planId}`}
+                    className="text-xs text-cookbook-terracotta hover:underline"
+                  >
+                    View plan
+                  </Link>
+                )}
+                <Link
+                  href={`/planner?start=${week.start}`}
+                  className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                >
+                  Edit
+                </Link>
+              </div>
+            ) : (
               <Link
                 href={`/planner?start=${week.start}`}
                 className="text-xs text-cookbook-terracotta hover:underline mt-1 inline-block"

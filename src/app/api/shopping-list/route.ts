@@ -61,7 +61,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (!planned || planned.length === 0) {
-      return NextResponse.json({ error: 'Meal plan contains no meals' }, { status: 404 });
+      return NextResponse.json({
+        planId: mealPlanIdNum,
+        count: 0,
+        items: [],
+        emptyReason: 'no_meals',
+      }, { status: 200 });
     }
 
     const mealIds = Array.from(new Set(planned.map((p) => p.meal_id)));
@@ -79,7 +84,12 @@ export async function GET(req: NextRequest) {
     }
 
     if (!meals || meals.length === 0) {
-      return NextResponse.json({ error: 'No meals found for this plan' }, { status: 404 });
+      return NextResponse.json({
+        planId: mealPlanIdNum,
+        count: 0,
+        items: [],
+        emptyReason: 'no_ingredients',
+      }, { status: 200 });
     }
 
     try {
@@ -94,7 +104,12 @@ export async function GET(req: NextRequest) {
       const items = aggregateFromMeals(plannedMealEntries);
 
       if (items.length === 0) {
-        return NextResponse.json({ error: 'No ingredients found for this plan' }, { status: 404 });
+        return NextResponse.json({
+          planId: mealPlanIdNum,
+          count: 0,
+          items: [],
+          emptyReason: 'no_ingredients',
+        }, { status: 200 });
       }
 
       return NextResponse.json({

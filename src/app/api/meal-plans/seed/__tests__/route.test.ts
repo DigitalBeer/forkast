@@ -47,17 +47,14 @@ describe('POST /api/meal-plans/seed', () => {
     expect(saveWeekPlanMock).not.toHaveBeenCalled();
   });
 
-  it('creates an empty plan for the current week when the user has no meals', async () => {
+  it('skips creating an empty plan when the user has no meals', async () => {
     signedInWith({ meal_plans: [{ data: null }], meals: [{ data: [] }] });
 
     const response = await POST();
-    expect(response.status).toBe(201);
-    expect(saveWeekPlanMock).toHaveBeenCalledWith(
-      expect.anything(),
-      'user-1',
-      { startDate: '2024-01-01', endDate: '2024-01-07' },
-      [],
-    );
+    const json = await response.json();
+    expect(response.status).toBe(200);
+    expect(json).toEqual({ success: true, skipped: true, reason: 'no_meals' });
+    expect(saveWeekPlanMock).not.toHaveBeenCalled();
   });
 
   it('fills each day from the matching meal-type pool', async () => {
@@ -100,7 +97,10 @@ describe('POST /api/meal-plans/seed', () => {
   });
 
   it('returns 500 when saving the plan fails', async () => {
-    signedInWith({ meal_plans: [{ data: null }], meals: [{ data: [] }] });
+    signedInWith({
+      meal_plans: [{ data: null }],
+      meals: [{ data: [{ id: 'd1', name: 'Pasta', meal_type: 'Dinner' }] }],
+    });
     saveWeekPlanMock.mockRejectedValue({ message: 'insert failed' });
     const response = await POST();
     expect(response.status).toBe(500);

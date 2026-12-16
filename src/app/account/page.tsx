@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { Crown, CreditCard, Calendar, AlertCircle, Check, CheckCircle2 } from 'lucide-react';
 import Link from 'next/link';
 import { PaperPage } from '@/components/layout/PaperPage';
+import { SettingsTabs } from '@/components/settings/SettingsTabs';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/store/auth';
 import { useSubscription } from '@/hooks/useSubscription';
@@ -97,6 +98,7 @@ export default function AccountPage() {
   return (
     <PaperPage>
       <div className="max-w-4xl mx-auto">
+        <SettingsTabs />
         <h1 className="text-3xl font-hand font-bold text-forkast-ink mb-8">Account Settings</h1>
 
         <Suspense fallback={null}>
@@ -210,29 +212,6 @@ export default function AccountPage() {
             </div>
           </div>
         )}
-
-        {/* Taste Preferences */}
-        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 mb-6">
-          <div className="flex items-start justify-between">
-            <div className="flex items-center gap-3">
-              <div className="p-3 rounded-lg bg-primary/10">
-                <svg className="w-6 h-6 text-primary" viewBox="0 0 24 24" fill="none">
-                  <path d="M12 6v6m0 0v6m0-6h6m-6 0H6" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-                </svg>
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold text-gray-900">Profile &amp; preferences</h2>
-                <p className="text-sm text-gray-600">Name, email, password, diets and meal styles</p>
-              </div>
-            </div>
-            <Link
-              href="/profile"
-              className="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors font-medium text-gray-700 text-sm"
-            >
-              Edit
-            </Link>
-          </div>
-        </div>
 
         {/* Features List */}
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">

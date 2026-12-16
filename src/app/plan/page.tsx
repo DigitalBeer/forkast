@@ -3,10 +3,10 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import Link from 'next/link';
-import { Share2 } from 'lucide-react';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { ErrorMessage } from '@/components/ui/ErrorMessage';
 import { MealPlanView } from '@/components/meal-plans/MealPlanView';
+import { MealPlanActions } from '@/components/meal-plans/MealPlanActions';
 import { PaperPage } from '@/components/layout/PaperPage';
 import { queryKeys } from '@/lib/query-keys';
 import type { MealPlanData } from '@/types/meal';
@@ -92,48 +92,13 @@ export default function PlanViewPage() {
       isShareModalOpen={isShareModalOpen}
       onCloseShareModal={() => setIsShareModalOpen(false)}
       actions={
-        <>
-          <button
-            type="button"
-            onClick={() => setIsShareModalOpen(true)}
-            className="flex items-center gap-1 px-4 py-2 font-serif text-forkast-ink rounded wobble transition-colors hover:bg-muted"
-            style={{ border: '1.3px solid var(--forkast-ink)' }}
-          >
-            <Share2 className="w-4 h-4" />
-            Share
-          </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            disabled={!canPrint}
-            className="px-4 py-2 font-serif text-forkast-ink rounded wobble transition-colors hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
-            style={{ border: '1.3px solid var(--forkast-ink)' }}
-            data-testid="print-meal-plan"
-          >
-            Print
-          </button>
-          <Link
-            href={`/meal-plans/${mealPlan.id}`}
-            className="px-4 py-2 font-serif text-forkast-paper rounded wobble transition-opacity hover:opacity-90"
-            style={{ background: 'var(--forkast-ink)' }}
-          >
-            Full Plan
-          </Link>
-          <Link
-            href="/meal-plans/history"
-            className="px-4 py-2 font-serif text-forkast-ink rounded wobble transition-colors hover:bg-muted"
-            style={{ border: '1.3px solid var(--forkast-ink)' }}
-          >
-            View History
-          </Link>
-          <Link
-            href="/planner"
-            className="px-4 py-2 font-serif text-forkast-paper rounded wobble transition-opacity hover:opacity-90"
-            style={{ background: 'var(--forkast-ink)' }}
-          >
-            Plan New Week
-          </Link>
-        </>
+        <MealPlanActions
+          mealPlanId={mealPlan.id}
+          startDate={mealPlan.startDate}
+          canPrint={canPrint}
+          onShare={() => setIsShareModalOpen(true)}
+          onPrint={handlePrint}
+        />
       }
       footer={
         <div className="mt-8 text-center">
