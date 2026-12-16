@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DietaryType, Meal } from '@/types/meal';
 import { getFilteredMealSuggestions } from '@/lib/services/suggestionService';
 import { ALL_MEAL_TYPES } from './usePlannerUrlState';
@@ -16,9 +16,12 @@ interface Options {
  * The user's meals ranked for planning. The edge function also applies the
  * profile's disliked ingredients and favourite styles; the dietary filter is
  * whatever the filter bar shows (pre-filled from the profile).
+ *
+ * Returns both the user-visible `suggestions` (sliced to `mealCount`) and
+ * `allSuggestions` (full ranked pool for week auto-fill).
  */
 export function usePlannerSuggestions({ enabled, dietaryTypes, mealTypes, mealCount }: Options) {
-  const [suggestions, setSuggestions] = useState<Meal[]>([]);
+  const [allSuggestions, setAllSuggestions] = useState<Meal[]>([]);
   const [error, setError] = useState<string | null>(null);
   const latestRequestRef = useRef(0);
 
@@ -44,13 +47,18 @@ export function usePlannerSuggestions({ enabled, dietaryTypes, mealTypes, mealCo
             ? [{ ...item.meal, tags: item.meal.tags ?? [] }]
             : [],
         );
-        setSuggestions(meals.slice(0, mealCount));
+        setAllSuggestions(meals);
       })
       .catch((err: unknown) => {
         if (requestId !== latestRequestRef.current) return;
         setError(err instanceof Error ? err.message : 'Failed to load suggestions');
       });
-  }, [enabled, dietaryTypes, mealTypes, mealCount]);
+  }, [enabled, dietaryTypes, mealTypes]);
 
-  return { suggestions, error };
+  const suggestions = useMemo(
+    () => allSuggestions.slice(0, mealCount),
+    [allSuggestions, mealCount],
+  );
+
+  return { suggestions, allSuggestions, error };
 }
