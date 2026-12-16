@@ -3,9 +3,11 @@
 import { useEffect, useState } from 'react';
 import { normalizeDietaryPreferences } from '@/lib/data/dietary-options';
 import type { UserPreferences } from '@/lib/data/dietary-options';
+import { filterStarterMeals, pickRecommendedStarterIds } from '@/lib/data/starter-meals';
 import DietaryPreferencesStep from './DietaryPreferencesStep';
 import DislikedIngredientsStep from './DislikedIngredientsStep';
 import MealTypeStep from './MealTypeStep';
+import StarterMealsStep from './StarterMealsStep';
 import OnboardingComplete from './OnboardingComplete';
 
 interface OnboardingWizardProps {
@@ -13,7 +15,7 @@ interface OnboardingWizardProps {
   onSkip: () => void;
 }
 
-const STEPS = ['Dietary', 'Ingredients', 'Meal Types'] as const;
+const STEPS = ['Dietary', 'Ingredients', 'Meal Types', 'Starter Meals'] as const;
 
 const EMPTY_PREFS: UserPreferences = {
   dietaryPreferences: [],
@@ -24,6 +26,9 @@ const EMPTY_PREFS: UserPreferences = {
 export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizardProps) {
   const [step, setStep] = useState(0);
   const [prefs, setPrefs] = useState<UserPreferences>(EMPTY_PREFS);
+  const [selectedStarterIds, setSelectedStarterIds] = useState<string[]>([]);
+  const [hasCustomizedStarters, setHasCustomizedStarters] = useState(false);
+  const [starterMealsAddedCount, setStarterMealsAddedCount] = useState(0);
   const [saving, setSaving] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +61,6 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
 
   /** Returns true if the preferences were saved. */
   const savePreferences = async (): Promise<boolean> => {
-    setSaving(true);
-    setError(null);
     try {
       const res = await fetch('/api/profile/preferences', {
         method: 'PUT',
@@ -74,23 +77,66 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
     } catch {
       setError('Could not save your preferences. Please try again.');
       return false;
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleNext = async () => {
-    if (isLastStep) {
-      if (await savePreferences()) setDone(true);
-    } else {
-      setStep((s) => s + 1);
+    if (!isLastStep) {
+      const nextStep = step + 1;
+      if (nextStep === STEPS.length - 1 && !hasCustomizedStarters) {
+        const matching = filterStarterMeals(
+          prefs.dietaryPreferences,
+          prefs.dislikedIngredients,
+        );
+        setSelectedStarterIds(pickRecommendedStarterIds(matching, 8));
+      }
+      setStep(nextStep);
+      return;
+    }
+
+    setSaving(true);
+    setError(null);
+    try {
+      if (!(await savePreferences())) return;
+
+      if (selectedStarterIds.length > 0) {
+        const res = await fetch('/api/meals/starter-pack', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ starterIds: selectedStarterIds }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) {
+          setError(
+            typeof data?.error === 'string'
+              ? data.error
+              : 'Could not add starter meals. Please try again.',
+          );
+          return;
+        }
+        setStarterMealsAddedCount(
+          typeof data?.createdCount === 'number' ? data.createdCount : 0,
+        );
+      } else {
+        setStarterMealsAddedCount(0);
+      }
+
+      setDone(true);
+    } finally {
+      setSaving(false);
     }
   };
 
   // Skipping still marks onboarding as done (with whatever was picked so
   // far) so the user isn't sent back here; preferences can be edited later.
   const handleSkip = async () => {
-    if (await savePreferences()) onSkip();
+    setSaving(true);
+    setError(null);
+    try {
+      if (await savePreferences()) onSkip();
+    } finally {
+      setSaving(false);
+    }
   };
 
   if (done) {
@@ -99,12 +145,13 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
         onDone={onComplete}
         dietaryCount={prefs.dietaryPreferences.length}
         ingredientCount={prefs.dislikedIngredients.length}
+        starterMealsAddedCount={starterMealsAddedCount}
       />
     );
   }
 
   return (
-    <div className="w-full max-w-lg mx-auto">
+    <div className="w-full max-w-2xl mx-auto">
       {/* Progress bar */}
       <div className="mb-6">
         <div className="flex justify-between mb-2">
@@ -146,6 +193,17 @@ export default function OnboardingWizard({ onComplete, onSkip }: OnboardingWizar
           <MealTypeStep
             selected={prefs.mealTypePreferences}
             onChange={(mtp) => setPrefs((p) => ({ ...p, mealTypePreferences: mtp }))}
+          />
+        )}
+        {step === 3 && (
+          <StarterMealsStep
+            dietaryPreferences={prefs.dietaryPreferences}
+            dislikedIngredients={prefs.dislikedIngredients}
+            selectedIds={selectedStarterIds}
+            onChange={(ids) => {
+              setHasCustomizedStarters(true);
+              setSelectedStarterIds(ids);
+            }}
           />
         )}
       </div>

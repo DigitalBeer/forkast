@@ -35,7 +35,7 @@ export async function POST(
       );
     }
 
-    const { includeDetails, expiresAt: rawExpiresAt } = parsed.data;
+    const { includeDetails, includeShoppingList, expiresAt: rawExpiresAt } = parsed.data;
 
     let expiresAt: string | null = null;
     if (rawExpiresAt !== undefined && rawExpiresAt !== null && rawExpiresAt !== '') {
@@ -64,18 +64,35 @@ export async function POST(
       return NextResponse.json({ error: 'Meal plan not found' }, { status: 404 });
     }
 
-    const { data: share, error: shareError } = await supabase
+    let { data: share, error: shareError } = await supabase
       .from('meal_plan_shares')
       .insert({
         meal_plan_id: mealPlanId,
         include_details: includeDetails,
+        include_shopping_list: includeShoppingList,
         expires_at: expiresAt,
         created_by: user.id,
       })
       .select('*')
       .single();
 
-    if (shareError) {
+    // Graceful fallback if include_shopping_list column is not yet migrated in DB
+    if (shareError && (shareError.code === '42703' || shareError.code === 'PGRST204')) {
+      const fallback = await supabase
+        .from('meal_plan_shares')
+        .insert({
+          meal_plan_id: mealPlanId,
+          include_details: includeDetails,
+          expires_at: expiresAt,
+          created_by: user.id,
+        })
+        .select('*')
+        .single();
+      share = fallback.data;
+      shareError = fallback.error;
+    }
+
+    if (shareError || !share) {
       logError('POST /api/meal-plans/[id]/share', shareError);
       return NextResponse.json({ error: 'Failed to create share' }, { status: 500 });
     }
@@ -87,6 +104,7 @@ export async function POST(
       shareToken: share.share_token,
       shareUrl: `${baseUrl}/shared/${share.share_token}`,
       includeDetails: share.include_details,
+      includeShoppingList: Boolean(share.include_shopping_list),
       expiresAt: share.expires_at,
       createdAt: share.created_at,
     });

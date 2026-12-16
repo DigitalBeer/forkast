@@ -24,12 +24,14 @@ interface Share {
   shareToken: string;
   shareUrl: string;
   includeDetails: boolean;
+  includeShoppingList?: boolean;
   expiresAt: string | null;
   createdAt: string;
 }
 
 export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
   const [includeDetails, setIncludeDetails] = useState(false);
+  const [includeShoppingList, setIncludeShoppingList] = useState(false);
   const [expiryOption, setExpiryOption] = useState<'never' | '7d' | '30d'>('never');
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -47,7 +49,11 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
 
   // Create new share
   const createShareMutation = useMutation({
-    mutationFn: async (options: { includeDetails: boolean; expiresAt: string | null }) => {
+    mutationFn: async (options: {
+      includeDetails: boolean;
+      includeShoppingList: boolean;
+      expiresAt: string | null;
+    }) => {
       const response = await fetch(`/api/meal-plans/${mealPlanId}/share`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -81,7 +87,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
         : expiryOption === '30d'
           ? addDays(new Date(), 30).toISOString()
           : null;
-    createShareMutation.mutate({ includeDetails, expiresAt });
+    createShareMutation.mutate({ includeDetails, includeShoppingList, expiresAt });
   };
 
   const handleCopyUrl = async (url: string) => {
@@ -133,6 +139,16 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
                 <span className="text-sm text-gray-700">Include meal details (ingredients & instructions)</span>
               </label>
 
+              <label className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={includeShoppingList}
+                  onChange={(e) => setIncludeShoppingList(e.target.checked)}
+                  className="rounded border-gray-300 text-primary focus:ring-primary"
+                />
+                <span className="text-sm text-gray-700">Include shopping list</span>
+              </label>
+
               <div>
                 <label htmlFor="share-expiry" className="block text-xs font-medium text-gray-700 mb-1">
                   Link expiration
@@ -176,6 +192,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
                         <p className="text-xs text-gray-500 mb-1">
                           Created {new Date(share.createdAt).toLocaleDateString()}
                           {share.includeDetails && ' • Includes details'}
+                          {share.includeShoppingList && ' • Includes shopping list'}
                           {share.expiresAt && ` • Expires ${new Date(share.expiresAt).toLocaleDateString()}`}
                         </p>
                         <div className="flex items-center gap-2">

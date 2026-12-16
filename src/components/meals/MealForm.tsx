@@ -8,8 +8,13 @@ import { MealRecipeImportSection } from "./form/MealRecipeImportSection";
 import { MealIngredientsSection } from "./form/MealIngredientsSection";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
+import { cn, isHttpUrl } from "@/lib/utils";
 import { mealSchema, type MealFormInputs } from "@/lib/validation/meal";
+import {
+  parseDurationMinutes,
+  parseIngredientLine,
+  parseServingsCount,
+} from "@/lib/ingredients/parse-ingredient-line";
 import { TagAutocomplete } from "@/components/ui/TagAutocomplete";
 import { useTags } from "@/hooks/useTags";
 import { useAuthStore } from "@/store/auth";
@@ -40,6 +45,9 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
       ingredients: [{ name: "", quantity: undefined, unit: "" }],
       instructions: "",
       image_url: "",
+      prep_time_minutes: undefined,
+      cook_time_minutes: undefined,
+      servings: undefined,
     },
   });
 
@@ -105,13 +113,19 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
     setValue("name", recipe.name, { shouldValidate: true });
     setValue("sourceUrl", recipe.sourceUrl, { shouldValidate: true });
     setValue("instructions", recipe.instructions, { shouldValidate: true });
+    setValue("prep_time_minutes", parseDurationMinutes(recipe.prepTime), { shouldValidate: true });
+    setValue("cook_time_minutes", parseDurationMinutes(recipe.cookTime), { shouldValidate: true });
+    setValue("servings", parseServingsCount(recipe.servings), { shouldValidate: true });
 
-    // Convert ingredients to form format
-    const importedIngredients = recipe.ingredients.map(ing => ({
-      name: ing,
-      quantity: undefined,
-      unit: "",
-    }));
+    const currentImageUrl = watch("image_url")?.trim();
+    if (!currentImageUrl && isHttpUrl(recipe.imageUrl)) {
+      setValue("image_url", recipe.imageUrl, { shouldValidate: false });
+    }
+
+    // Convert scraped ingredient strings into structured { name, quantity, unit } rows
+    const importedIngredients = recipe.ingredients
+      .map(parseIngredientLine)
+      .filter(ing => ing.name.trim().length > 0);
 
     // Replace existing ingredients with imported ones atomically.
     // (Looping over `ingredientFields.length` with `removeIngredient(0)` froze
@@ -198,6 +212,78 @@ export function MealForm({ defaultValues, onSubmit, submitLabel = "Save Meal", c
           </select>
         </div>
         {errors.meal_type && <p className="text-xs text-destructive mt-1" role="alert">{errors.meal_type.message}</p>}
+      </div>
+
+      {/* Prep Time, Cook Time & Servings */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label className="block text-sm font-medium mb-1" htmlFor="prep_time_minutes">
+            Prep Time (min)
+          </label>
+          <Input
+            id="prep_time_minutes"
+            data-testid="prep-time-minutes"
+            type="number"
+            min="0"
+            step="1"
+            placeholder="15"
+            aria-invalid={!!errors.prep_time_minutes}
+            aria-describedby={errors.prep_time_minutes ? "prep-time-error" : undefined}
+            disabled={isSubmitting}
+            {...register("prep_time_minutes")}
+          />
+          {errors.prep_time_minutes && (
+            <p id="prep-time-error" className="text-xs text-destructive mt-1" role="alert">
+              {errors.prep_time_minutes.message}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium mb-1" htmlFor="cook_time_minutes">
+            Cook Time (min)
+          </label>
+          <Input
+            id="cook_time_minutes"
+            data-testid="cook-time-minutes"
+            type="number"
+            min="0"
+            step="1"
+            placeholder="30"
+            aria-invalid={!!errors.cook_time_minutes}
+            aria-describedby={errors.cook_time_minutes ? "cook-time-error" : undefined}
+            disabled={isSubmitting}
+            {...register("cook_time_minutes")}
+          />
+          {errors.cook_time_minutes && (
+            <p id="cook-time-error" className="text-xs text-destructive mt-1" role="alert">
+              {errors.cook_time_minutes.message}
+            </p>
+          )}
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium mb-1" htmlFor="servings">
+            Servings
+          </label>
+          <Input
+            id="servings"
+            data-testid="servings"
+            type="number"
+            min="1"
+            step="1"
+            placeholder="4"
+            aria-invalid={!!errors.servings}
+            aria-describedby={errors.servings ? "servings-error" : undefined}
+            disabled={isSubmitting}
+            {...register("servings")}
+          />
+          {errors.servings && (
+            <p id="servings-error" className="text-xs text-destructive mt-1" role="alert">
+              {errors.servings.message}
+            </p>
+          )}
+        </div>
       </div>
 
       {/* Description */}

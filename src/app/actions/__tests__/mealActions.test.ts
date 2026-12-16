@@ -263,5 +263,80 @@ describe('mealActions', () => {
       expect(res.meal?.image_url).toBe('https://proj.supabase.co/storage/v1/object/public/meal-images/user-1/tacos.webp');
       expect(mockRevalidatePath).toHaveBeenCalledWith('/meals');
     });
+
+    it('preserves prep_time_minutes, cook_time_minutes, and servings when duplicating', async () => {
+      mockHasReachedMealLimit.mockResolvedValue(false);
+      const insertMock = vi.fn().mockReturnValue({
+        select: vi.fn().mockReturnValue({
+          single: vi.fn().mockResolvedValue({
+            data: {
+              id: '22222222-3333-4444-8555-666666666666',
+              user_id: 'user-1',
+              name: 'Soup (Copy)',
+              meal_type: 'Dinner',
+              description: null,
+              ingredients: [],
+              instructions: null,
+              tags: [],
+              source_url: null,
+              image_url: null,
+              prep_time_minutes: 20,
+              cook_time_minutes: 40,
+              servings: 6,
+            },
+            error: null,
+          }),
+        }),
+      });
+      let call = 0;
+      mockRequireUser.mockResolvedValue({
+        user: { id: 'user-1' },
+        supabase: {
+          from: vi.fn().mockImplementation(() => {
+            call++;
+            if (call === 1) {
+              return {
+                select: vi.fn().mockReturnValue({
+                  eq: vi.fn().mockReturnValue({
+                    eq: vi.fn().mockReturnValue({
+                      maybeSingle: vi.fn().mockResolvedValue({
+                        data: {
+                          name: 'Soup',
+                          meal_type: 'Dinner',
+                          description: null,
+                          ingredients: [],
+                          instructions: null,
+                          tags: [],
+                          source_url: null,
+                          image_url: null,
+                          prep_time_minutes: 20,
+                          cook_time_minutes: 40,
+                          servings: 6,
+                        },
+                        error: null,
+                      }),
+                    }),
+                  }),
+                }),
+              };
+            }
+            return { insert: insertMock };
+          }),
+        },
+      });
+
+      const res = await duplicateMealAction(MEAL_UUID);
+      expect(res.success).toBe(true);
+      expect(insertMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          prep_time_minutes: 20,
+          cook_time_minutes: 40,
+          servings: 6,
+        }),
+      );
+      expect(res.meal?.prep_time_minutes).toBe(20);
+      expect(res.meal?.cook_time_minutes).toBe(40);
+      expect(res.meal?.servings).toBe(6);
+    });
   });
 });

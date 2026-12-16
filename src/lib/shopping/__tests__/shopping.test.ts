@@ -4,6 +4,7 @@ import {
   parseIngredientsField,
   aggregateIngredients,
   aggregateFromMeals,
+  normalizeUnit,
   IngredientFormatError,
 } from '../aggregate';
 
@@ -259,5 +260,92 @@ describe('categorizeIngredient whole-word matching (REMEDIATION-PLAN-2 BUG-11a)'
     ['chilli', 'pantry'],
   ])('%s -> %s', (name, category) => {
     expect(categorizeIngredient(name)).toBe(category);
+  });
+});
+
+describe('unit alias normalization and compatible unit merging', () => {
+  it.each([
+    ['cups', 'cup'],
+    ['tablespoons', 'tbsp'],
+    ['tablespoon', 'tbsp'],
+    ['teaspoons', 'tsp'],
+    ['teaspoon', 'tsp'],
+    ['grams', 'g'],
+    ['gram', 'g'],
+    ['kilograms', 'kg'],
+    ['kilogram', 'kg'],
+    ['milliliters', 'ml'],
+    ['millilitres', 'ml'],
+    ['liters', 'l'],
+    ['litres', 'l'],
+    ['lbs', 'lb'],
+    ['ounces', 'oz'],
+  ])('normalizes %s -> %s', (raw, expected) => {
+    expect(normalizeUnit(raw)).toBe(expected);
+  });
+
+  it('merges plural/alias units for the same ingredient', () => {
+    const result = aggregateIngredients([
+      { name: 'flour', quantity: 1, unit: 'cup' },
+      { name: 'flour', quantity: 1.5, unit: 'cups' },
+      { name: 'olive oil', quantity: 1, unit: 'tablespoon' },
+      { name: 'olive oil', quantity: 2, unit: 'tablespoons' },
+      { name: 'salt', quantity: 1, unit: 'teaspoon' },
+      { name: 'salt', quantity: 0.5, unit: 'tsp' },
+      { name: 'chicken', quantity: 1, unit: 'lbs' },
+      { name: 'chicken', quantity: 0.5, unit: 'lb' },
+      { name: 'cheese', quantity: 4, unit: 'ounces' },
+      { name: 'cheese', quantity: 2, unit: 'oz' },
+    ]);
+
+    expect(result.find((i) => i.name === 'flour')).toMatchObject({ quantity: 2.5, unit: 'cup' });
+    expect(result.find((i) => i.name === 'olive oil')).toMatchObject({ quantity: 3, unit: 'tbsp' });
+    expect(result.find((i) => i.name === 'salt')).toMatchObject({ quantity: 1.5, unit: 'tsp' });
+    expect(result.find((i) => i.name === 'chicken')).toMatchObject({ quantity: 1.5, unit: 'lb' });
+    expect(result.find((i) => i.name === 'cheese')).toMatchObject({ quantity: 6, unit: 'oz' });
+  });
+
+  it('merges g + kg and promotes >= 1000g to kg', () => {
+    const promoted = aggregateIngredients([
+      { name: 'flour', quantity: 500, unit: 'grams' },
+      { name: 'flour', quantity: 1, unit: 'kilogram' },
+    ]);
+    expect(promoted).toEqual([
+      { name: 'flour', quantity: 1.5, unit: 'kg', category: 'pantry' },
+    ]);
+
+    const exactPromote = aggregateIngredients([
+      { name: 'sugar', quantity: 600, unit: 'g' },
+      { name: 'sugar', quantity: 400, unit: 'g' },
+    ]);
+    expect(exactPromote).toEqual([
+      { name: 'sugar', quantity: 1, unit: 'kg', category: 'pantry' },
+    ]);
+
+    const staysGrams = aggregateIngredients([
+      { name: 'butter', quantity: 250, unit: 'g' },
+      { name: 'butter', quantity: 0.5, unit: 'kg' },
+    ]);
+    expect(staysGrams).toEqual([
+      { name: 'butter', quantity: 750, unit: 'g', category: 'dairy' },
+    ]);
+  });
+
+  it('merges ml + l and promotes >= 1000ml to l', () => {
+    const promoted = aggregateIngredients([
+      { name: 'milk', quantity: 500, unit: 'milliliters' },
+      { name: 'milk', quantity: 1, unit: 'litres' },
+    ]);
+    expect(promoted).toEqual([
+      { name: 'milk', quantity: 1.5, unit: 'l', category: 'dairy' },
+    ]);
+
+    const staysMl = aggregateIngredients([
+      { name: 'cream', quantity: 250, unit: 'millilitres' },
+      { name: 'cream', quantity: 0.5, unit: 'l' },
+    ]);
+    expect(staysMl).toEqual([
+      { name: 'cream', quantity: 750, unit: 'ml', category: 'dairy' },
+    ]);
   });
 });

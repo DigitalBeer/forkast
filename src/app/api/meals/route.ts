@@ -9,13 +9,16 @@ export const dynamic = 'force-dynamic';
 
 /** Convert a `meals` row into the shape the client expects. */
 function toApiMeal(row: Record<string, unknown>) {
-  const { source_url, ...rest } = row;
+  const { source_url, prep_time_minutes, cook_time_minutes, servings, ...rest } = row;
   return {
     ...rest,
     id: String(row.id),
     tags: Array.isArray(row.tags) ? row.tags : [],
     ingredients: parseIngredients(row.ingredients),
     sourceUrl: typeof source_url === 'string' ? source_url : undefined,
+    ...(typeof prep_time_minutes === 'number' ? { prep_time_minutes } : {}),
+    ...(typeof cook_time_minutes === 'number' ? { cook_time_minutes } : {}),
+    ...(typeof servings === 'number' ? { servings } : {}),
   };
 }
 
@@ -34,6 +37,31 @@ function parseTags(value: unknown): string[] {
 /** Only http(s) URLs are stored, so they are safe to render as links/images. */
 function parseHttpUrl(value: unknown): string | null {
   return isHttpUrl(value) ? value : null;
+}
+
+const METADATA_INT_FIELDS = [
+  { key: 'prep_time_minutes', min: 0 },
+  { key: 'cook_time_minutes', min: 0 },
+  { key: 'servings', min: 1 },
+] as const;
+
+type MetadataParseResult =
+  | { status: 'omitted' }
+  | { status: 'cleared' }
+  | { status: 'invalid' }
+  | { status: 'value'; value: number };
+
+function parseMetadataInt(value: unknown, min: number): MetadataParseResult {
+  if (value === undefined) return { status: 'omitted' };
+  if (value === null || value === '') return { status: 'cleared' };
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isInteger(num) || num < min) return { status: 'invalid' };
+  return { status: 'value', value: num };
 }
 
 export async function GET() {
@@ -114,6 +142,18 @@ export async function PATCH(req: NextRequest) {
       updates.image_url = parseHttpUrl(body.image_url);
     }
 
+    for (const { key, min } of METADATA_INT_FIELDS) {
+      const parsed = parseMetadataInt(body[key], min);
+      if (parsed.status === 'invalid') {
+        return NextResponse.json({ error: `Invalid ${key}` }, { status: 400 });
+      }
+      if (parsed.status === 'cleared') {
+        updates[key] = null;
+      } else if (parsed.status === 'value') {
+        updates[key] = parsed.value;
+      }
+    }
+
     const { data: meal, error: updateError } = await supabase
       .from('meals')
       .update(updates)
@@ -167,7 +207,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Name is required' }, { status: 400 });
     }
 
-    const fields = {
+    const fields: Record<string, unknown> = {
       name,
       meal_type: parseMealType(body.meal_type) ?? 'Dinner',
       description:
@@ -181,6 +221,16 @@ export async function POST(req: NextRequest) {
         ? { image_url: parseHttpUrl(body.image_url) }
         : {}),
     };
+
+    for (const { key, min } of METADATA_INT_FIELDS) {
+      const parsed = parseMetadataInt(body[key], min);
+      if (parsed.status === 'invalid') {
+        return NextResponse.json({ error: `Invalid ${key}` }, { status: 400 });
+      }
+      if (parsed.status === 'value') {
+        fields[key] = parsed.value;
+      }
+    }
 
     if (isValidMealId(id)) {
       // Edit: only ever touches a row the caller already owns. A made-up id

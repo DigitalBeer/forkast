@@ -1,22 +1,36 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useAuthStore } from "@/store/auth";
 import {
   DEFAULT_STAPLES,
   isStapleIngredient,
   type Staple,
 } from "@/lib/data/default-staples";
-import type { ShoppingListItem } from "@/lib/shopping/aggregate";
+import {
+  categorizeIngredient,
+  normalizeUnit,
+  type CustomShoppingItem,
+  type ShoppingListItem,
+} from "@/lib/shopping/aggregate";
 
 const STAPLES_LOCAL_STORAGE_KEY = "user_staples";
 const HAVE_IT_LOCAL_STORAGE_KEY = "shopping_have_it";
+const CHECKED_LOCAL_STORAGE_KEY = "shopping_checked";
+const CUSTOM_ITEMS_LOCAL_STORAGE_KEY = "shopping_custom_items";
 
 export interface ShoppingListItemExtended extends ShoppingListItem {
   key: string;
   isChecked: boolean;
   haveIt: boolean;
   isStaple: boolean;
+}
+
+export interface AddCustomItemInput {
+  name: string;
+  quantity?: number;
+  unit?: string;
+  category?: string;
 }
 
 interface UseHaveItStateOptions {
@@ -31,27 +45,88 @@ interface UseHaveItStateReturn {
   needToBuyItems: ShoppingListItemExtended[];
   /** Items user already has (haveIt = true) */
   alreadyHaveItems: ShoppingListItemExtended[];
+  /** Custom shopping list items */
+  customItems: CustomShoppingItem[];
   /** User's staples list */
   staples: Staple[];
   /** Toggle the "Have it" state for an item */
   toggleHaveIt: (key: string) => void;
   /** Toggle the purchased/checked state for an item */
   toggleChecked: (key: string) => void;
+  /** Add a custom item to Need to Buy */
+  addCustomItem: (input: AddCustomItemInput) => Promise<void>;
+  /** Toggle checked state for a custom item */
+  toggleCustomItem: (id: number) => Promise<void>;
+  /** Delete a custom item */
+  deleteCustomItem: (id: number) => Promise<void>;
   /** Update staples list */
   setStaples: (staples: Staple[]) => void;
   /** Reset all "Have it" state */
   resetHaveIt: () => void;
   /** Loading state */
   loading: boolean;
-  /** Count of items to buy */
+  /** True if DB tables are not yet available and localStorage fallback is active */
+  storageUnavailable: boolean;
+  /** Count of items to buy (including custom items) */
   needToBuyCount: number;
   /** Count of items user has */
   alreadyHaveCount: number;
 }
 
+function loadLocalHaveIt(mealPlanId: string | number): Record<string, boolean> {
+  const stored = localStorage.getItem(`${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`);
+  if (!stored) return {};
+  const parsed: unknown = JSON.parse(stored);
+  if (Array.isArray(parsed)) {
+    const migrated: Record<string, boolean> = {};
+    for (const key of parsed) {
+      if (typeof key === "string") migrated[key] = true;
+    }
+    return migrated;
+  }
+  if (parsed && typeof parsed === "object") {
+    const normalized: Record<string, boolean> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "boolean") normalized[k] = v;
+    }
+    return normalized;
+  }
+  return {};
+}
+
+function loadLocalChecked(mealPlanId: string | number): Set<string> {
+  const stored = localStorage.getItem(`${CHECKED_LOCAL_STORAGE_KEY}_${mealPlanId}`);
+  if (!stored) return new Set();
+  const parsed = JSON.parse(stored);
+  if (Array.isArray(parsed)) {
+    return new Set(parsed.filter((v): v is string => typeof v === "string"));
+  }
+  if (parsed && Array.isArray(parsed.checkedItems)) {
+    return new Set(
+      parsed.checkedItems.filter((v: unknown): v is string => typeof v === "string"),
+    );
+  }
+  return new Set();
+}
+
+function loadLocalCustomItems(mealPlanId: string | number): CustomShoppingItem[] {
+  const stored = localStorage.getItem(`${CUSTOM_ITEMS_LOCAL_STORAGE_KEY}_${mealPlanId}`);
+  if (!stored) return [];
+  const parsed = JSON.parse(stored);
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (item): item is CustomShoppingItem =>
+      Boolean(item) &&
+      typeof item === "object" &&
+      typeof item.id === "number" &&
+      typeof item.name === "string",
+  );
+}
+
 /**
- * Hook for managing "Have it" state in shopping lists.
- * Integrates with staples and persists state to LocalStorage.
+ * Hook for managing "Have it", checked, and custom item state in shopping lists.
+ * Syncs with `/api/shopping-list/state` when authenticated, with optimistic UI
+ * and LocalStorage fallback when signed out or when DB storage is unavailable.
  */
 export function useHaveItState({
   mealPlanId,
@@ -61,20 +136,29 @@ export function useHaveItState({
   const [staples, setStaplesState] = useState<Staple[]>([]);
   const [haveItOverrides, setHaveItOverrides] = useState<Record<string, boolean>>({});
   const [checkedItems, setCheckedItems] = useState<Set<string>>(new Set());
+  const [customItems, setCustomItems] = useState<CustomShoppingItem[]>([]);
+  const [storageUnavailable, setStorageUnavailable] = useState(false);
   const [loadedPlanId, setLoadedPlanId] = useState<string | number | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Generate item key
+  const haveItOverridesRef = useRef(haveItOverrides);
+  haveItOverridesRef.current = haveItOverrides;
+
+  const checkedItemsRef = useRef(checkedItems);
+  checkedItemsRef.current = checkedItems;
+
+  const customItemsRef = useRef(customItems);
+  customItemsRef.current = customItems;
+
   const getItemKey = useCallback((item: ShoppingListItem) => {
-    return `${item.name.toLowerCase()}|${item.unit.toLowerCase()}`;
+    return `${item.name.toLowerCase()}|${normalizeUnit(item.unit || "")}`;
   }, []);
 
-  // Load staples on mount
+  // Load staples on mount / auth change
   useEffect(() => {
     const loadStaples = async () => {
       try {
         if (user) {
-          // Load from API for authenticated users
           const response = await fetch("/api/staples");
           if (response.ok) {
             const data = await response.json();
@@ -87,7 +171,6 @@ export function useHaveItState({
             setStaplesState([...DEFAULT_STAPLES]);
           }
         } else {
-          // Load from LocalStorage for anonymous users
           const stored = localStorage.getItem(STAPLES_LOCAL_STORAGE_KEY);
           if (stored) {
             setStaplesState(JSON.parse(stored));
@@ -106,85 +189,195 @@ export function useHaveItState({
     loadStaples();
   }, [user]);
 
-  // Load persisted haveIt and checked state whenever the meal plan changes.
-  // We gate persistence on `loadedPlanId === mealPlanId` so the initial empty
-  // state never overwrites saved localStorage before hydration completes.
+  // Load persisted state from API (authenticated) or LocalStorage (signed out / fallback)
   useEffect(() => {
     if (!mealPlanId || typeof window === "undefined") return;
 
-    try {
-      const haveItKey = `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`;
-      const storedHaveIt = localStorage.getItem(haveItKey);
-      if (storedHaveIt) {
-        const parsed: unknown = JSON.parse(storedHaveIt);
-        if (Array.isArray(parsed)) {
-          // Migrate legacy string[] format into explicit overrides
-          const migrated: Record<string, boolean> = {};
-          for (const key of parsed) {
-            if (typeof key === "string") migrated[key] = true;
-          }
-          setHaveItOverrides(migrated);
-        } else if (parsed && typeof parsed === "object") {
-          const normalized: Record<string, boolean> = {};
-          for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
-            if (typeof v === "boolean") normalized[k] = v;
-          }
-          setHaveItOverrides(normalized);
-        } else {
-          setHaveItOverrides({});
+    let cancelled = false;
+
+    const loadFromLocalStorage = () => {
+      try {
+        const localHaveIt = loadLocalHaveIt(mealPlanId);
+        const localChecked = loadLocalChecked(mealPlanId);
+        const localCustom = loadLocalCustomItems(mealPlanId);
+        if (!cancelled) {
+          haveItOverridesRef.current = localHaveIt;
+          checkedItemsRef.current = localChecked;
+          customItemsRef.current = localCustom;
+          setHaveItOverrides(localHaveIt);
+          setCheckedItems(localChecked);
+          setCustomItems(localCustom);
         }
-      } else {
-        setHaveItOverrides({});
+      } catch (error) {
+        console.error("Error loading persisted state:", error);
+      }
+    };
+
+    const loadState = async () => {
+      const numericPlanId = Number(mealPlanId);
+      const canUseApi = Boolean(user) && Number.isInteger(numericPlanId) && numericPlanId > 0;
+
+      if (canUseApi) {
+        try {
+          const res = await fetch(`/api/shopping-list/state?mealPlanId=${numericPlanId}`);
+          if (res.ok) {
+            const data = await res.json();
+            if (cancelled) return;
+
+            if (data.storageUnavailable) {
+              setStorageUnavailable(true);
+              loadFromLocalStorage();
+            } else {
+              setStorageUnavailable(false);
+              const overrides: Record<string, boolean> = {};
+              const checked = new Set<string>();
+              const states = (data.states ?? {}) as Record<
+                string,
+                { isChecked?: boolean; haveItOverride?: boolean | null }
+              >;
+
+              for (const [key, entry] of Object.entries(states)) {
+                if (entry?.isChecked) {
+                  checked.add(key);
+                }
+                if (typeof entry?.haveItOverride === "boolean") {
+                  overrides[key] = entry.haveItOverride;
+                }
+              }
+
+              const serverCustom = Array.isArray(data.customItems)
+                ? (data.customItems as CustomShoppingItem[])
+                : [];
+
+              haveItOverridesRef.current = overrides;
+              checkedItemsRef.current = checked;
+              customItemsRef.current = serverCustom;
+              setHaveItOverrides(overrides);
+              setCheckedItems(checked);
+              setCustomItems(serverCustom);
+            }
+            if (!cancelled) setLoadedPlanId(mealPlanId);
+            return;
+          }
+        } catch (error) {
+          console.error("Error loading shopping list state from server:", error);
+        }
+
+        if (!cancelled) {
+          setStorageUnavailable(true);
+          loadFromLocalStorage();
+          setLoadedPlanId(mealPlanId);
+        }
+        return;
       }
 
-      const checkedKey = `shopping_checked_${mealPlanId}`;
-      const storedChecked = localStorage.getItem(checkedKey);
-      if (storedChecked) {
-        const parsed = JSON.parse(storedChecked);
-        if (Array.isArray(parsed)) {
-          setCheckedItems(new Set(parsed));
-        } else if (parsed && Array.isArray(parsed.checkedItems)) {
-          setCheckedItems(new Set(parsed.checkedItems));
-        } else {
-          setCheckedItems(new Set());
-        }
-      } else {
-        setCheckedItems(new Set());
+      setStorageUnavailable(false);
+      loadFromLocalStorage();
+      if (!cancelled) {
+        setLoadedPlanId(mealPlanId);
       }
-    } catch (error) {
-      console.error("Error loading persisted state:", error);
-    } finally {
-      setLoadedPlanId(mealPlanId);
-    }
-  }, [mealPlanId]);
+    };
 
-  // Persist haveIt state when it changes (only after initial load for this plan)
+    void loadState();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [mealPlanId, user]);
+
+  // Persist to LocalStorage when signed out or storageUnavailable
   useEffect(() => {
-    if (!mealPlanId || loadedPlanId !== mealPlanId || typeof window === "undefined") {
+    if (
+      !mealPlanId ||
+      loadedPlanId !== mealPlanId ||
+      typeof window === "undefined" ||
+      (user && !storageUnavailable)
+    ) {
       return;
     }
 
     try {
-      const haveItKey = `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`;
-      localStorage.setItem(haveItKey, JSON.stringify(haveItOverrides));
+      localStorage.setItem(
+        `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`,
+        JSON.stringify(haveItOverrides),
+      );
     } catch (error) {
       console.error("Error persisting haveIt state:", error);
     }
-  }, [haveItOverrides, mealPlanId, loadedPlanId]);
+  }, [haveItOverrides, mealPlanId, loadedPlanId, user, storageUnavailable]);
 
-  // Persist checked state when it changes (only after initial load for this plan)
   useEffect(() => {
-    if (!mealPlanId || loadedPlanId !== mealPlanId || typeof window === "undefined") {
+    if (
+      !mealPlanId ||
+      loadedPlanId !== mealPlanId ||
+      typeof window === "undefined" ||
+      (user && !storageUnavailable)
+    ) {
       return;
     }
 
     try {
-      const checkedKey = `shopping_checked_${mealPlanId}`;
-      localStorage.setItem(checkedKey, JSON.stringify(Array.from(checkedItems)));
+      localStorage.setItem(
+        `${CHECKED_LOCAL_STORAGE_KEY}_${mealPlanId}`,
+        JSON.stringify(Array.from(checkedItems)),
+      );
     } catch (error) {
       console.error("Error persisting checked state:", error);
     }
-  }, [checkedItems, mealPlanId, loadedPlanId]);
+  }, [checkedItems, mealPlanId, loadedPlanId, user, storageUnavailable]);
+
+  useEffect(() => {
+    if (
+      !mealPlanId ||
+      loadedPlanId !== mealPlanId ||
+      typeof window === "undefined" ||
+      (user && !storageUnavailable)
+    ) {
+      return;
+    }
+
+    try {
+      localStorage.setItem(
+        `${CUSTOM_ITEMS_LOCAL_STORAGE_KEY}_${mealPlanId}`,
+        JSON.stringify(customItems),
+      );
+    } catch (error) {
+      console.error("Error persisting custom items:", error);
+    }
+  }, [customItems, mealPlanId, loadedPlanId, user, storageUnavailable]);
+
+  const syncItemState = useCallback(
+    async (
+      itemKey: string,
+      patch: { isChecked?: boolean; haveItOverride?: boolean | null },
+    ) => {
+      const numericPlanId = Number(mealPlanId);
+      if (!user || storageUnavailable || !Number.isInteger(numericPlanId) || numericPlanId <= 0) {
+        return;
+      }
+
+      try {
+        const res = await fetch("/api/shopping-list/state", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mealPlanId: numericPlanId,
+            itemKey,
+            ...patch,
+          }),
+        });
+        if (!res.ok) {
+          const body = await res.json().catch(() => null);
+          if (body?.storageUnavailable) {
+            setStorageUnavailable(true);
+          }
+        }
+      } catch (error) {
+        console.error("Error syncing shopping list item state:", error);
+      }
+    },
+    [mealPlanId, user, storageUnavailable],
+  );
 
   // Create extended items with computed properties
   const extendedItems = useMemo((): ShoppingListItemExtended[] => {
@@ -206,7 +399,6 @@ export function useHaveItState({
     });
   }, [items, staples, haveItOverrides, checkedItems, getItemKey]);
 
-  // Split items into need-to-buy and already-have
   const { needToBuyItems, alreadyHaveItems } = useMemo(() => {
     const needToBuy: ShoppingListItemExtended[] = [];
     const alreadyHave: ShoppingListItemExtended[] = [];
@@ -222,63 +414,228 @@ export function useHaveItState({
     return { needToBuyItems: needToBuy, alreadyHaveItems: alreadyHave };
   }, [extendedItems]);
 
-  // Toggle haveIt state (supports undoing "Have it" and overriding pantry staples to "Need to buy")
   const toggleHaveIt = useCallback(
     (key: string) => {
       const matchingItem = items.find((item) => getItemKey(item) === key);
       const isStaple = matchingItem ? isStapleIngredient(matchingItem.name, staples) : false;
 
-      setHaveItOverrides((prev) => {
-        const currentHaveIt = Object.prototype.hasOwnProperty.call(prev, key)
-          ? prev[key]
-          : isStaple;
-        return {
-          ...prev,
-          [key]: !currentHaveIt,
-        };
-      });
+      const prev = haveItOverridesRef.current;
+      const currentHaveIt = Object.prototype.hasOwnProperty.call(prev, key)
+        ? prev[key]
+        : isStaple;
+      const nextHaveIt = !currentHaveIt;
+      const nextOverrides = { ...prev, [key]: nextHaveIt };
+
+      haveItOverridesRef.current = nextOverrides;
+      setHaveItOverrides(nextOverrides);
+      void syncItemState(key, { haveItOverride: nextHaveIt });
     },
-    [items, staples, getItemKey],
+    [items, staples, getItemKey, syncItemState],
   );
 
-  // Toggle checked state
-  const toggleChecked = useCallback((key: string) => {
-    setCheckedItems((prev) => {
+  const toggleChecked = useCallback(
+    (key: string) => {
+      const prev = checkedItemsRef.current;
       const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
+      const nextChecked = !next.has(key);
+      if (nextChecked) {
         next.add(key);
+      } else {
+        next.delete(key);
       }
-      return next;
-    });
-  }, []);
 
-  // Update staples
+      checkedItemsRef.current = next;
+      setCheckedItems(next);
+      void syncItemState(key, { isChecked: nextChecked });
+    },
+    [syncItemState],
+  );
+
+  const addCustomItem = useCallback(
+    async (input: AddCustomItemInput) => {
+      const name = input.name.trim();
+      if (!name) return;
+
+      const quantity =
+        typeof input.quantity === "number" &&
+        Number.isFinite(input.quantity) &&
+        input.quantity > 0
+          ? input.quantity
+          : 1;
+      const unit = (input.unit ?? "").trim();
+      const category = input.category?.trim() || categorizeIngredient(name);
+      const numericPlanId = Number(mealPlanId);
+      const tempId = -Date.now() - Math.floor(Math.random() * 1000);
+
+      const optimisticItem: CustomShoppingItem = {
+        id: tempId,
+        mealPlanId: Number.isInteger(numericPlanId) ? numericPlanId : 0,
+        name,
+        quantity,
+        unit,
+        category,
+        isChecked: false,
+      };
+
+      const nextList = [...customItemsRef.current, optimisticItem];
+      customItemsRef.current = nextList;
+      setCustomItems(nextList);
+
+      if (user && !storageUnavailable && Number.isInteger(numericPlanId) && numericPlanId > 0) {
+        try {
+          const res = await fetch("/api/shopping-list/state", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              mealPlanId: numericPlanId,
+              name,
+              quantity,
+              unit,
+              category,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            if (data.item) {
+              const reconciled = customItemsRef.current.map((item) =>
+                item.id === tempId ? (data.item as CustomShoppingItem) : item,
+              );
+              customItemsRef.current = reconciled;
+              setCustomItems(reconciled);
+            }
+            return;
+          }
+          const errBody = await res.json().catch(() => null);
+          if (errBody?.storageUnavailable) {
+            setStorageUnavailable(true);
+            return;
+          }
+          // Revert optimistic add on non-storage errors
+          const reverted = customItemsRef.current.filter((item) => item.id !== tempId);
+          customItemsRef.current = reverted;
+          setCustomItems(reverted);
+        } catch (error) {
+          console.error("Error adding custom shopping item:", error);
+          setStorageUnavailable(true);
+        }
+      }
+    },
+    [mealPlanId, user, storageUnavailable],
+  );
+
+  const toggleCustomItem = useCallback(
+    async (id: number) => {
+      const target = customItemsRef.current.find((item) => item.id === id);
+      if (!target) return;
+
+      const nextChecked = !target.isChecked;
+      const nextList = customItemsRef.current.map((item) =>
+        item.id === id ? { ...item, isChecked: nextChecked } : item,
+      );
+      customItemsRef.current = nextList;
+      setCustomItems(nextList);
+
+      const numericPlanId = Number(mealPlanId);
+      if (
+        user &&
+        !storageUnavailable &&
+        id > 0 &&
+        Number.isInteger(numericPlanId) &&
+        numericPlanId > 0
+      ) {
+        try {
+          const res = await fetch("/api/shopping-list/state", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              id,
+              mealPlanId: numericPlanId,
+              isChecked: nextChecked,
+            }),
+          });
+          if (!res.ok) {
+            const errBody = await res.json().catch(() => null);
+            if (errBody?.storageUnavailable) {
+              setStorageUnavailable(true);
+            }
+          }
+        } catch (error) {
+          console.error("Error toggling custom shopping item:", error);
+        }
+      }
+    },
+    [mealPlanId, user, storageUnavailable],
+  );
+
+  const deleteCustomItem = useCallback(
+    async (id: number) => {
+      const previous = customItemsRef.current;
+      const nextList = previous.filter((item) => item.id !== id);
+      customItemsRef.current = nextList;
+      setCustomItems(nextList);
+
+      const numericPlanId = Number(mealPlanId);
+      if (
+        user &&
+        !storageUnavailable &&
+        id > 0 &&
+        Number.isInteger(numericPlanId) &&
+        numericPlanId > 0
+      ) {
+        try {
+          const res = await fetch(
+            `/api/shopping-list/state?id=${id}&mealPlanId=${numericPlanId}`,
+            { method: "DELETE" },
+          );
+          if (!res.ok) {
+            const errBody = await res.json().catch(() => null);
+            if (errBody?.storageUnavailable) {
+              setStorageUnavailable(true);
+              return;
+            }
+            customItemsRef.current = previous;
+            setCustomItems(previous);
+          }
+        } catch (error) {
+          console.error("Error deleting custom shopping item:", error);
+        }
+      }
+    },
+    [mealPlanId, user, storageUnavailable],
+  );
+
   const setStaples = useCallback((newStaples: Staple[]) => {
     setStaplesState(newStaples);
   }, []);
 
-  // Reset haveIt state
   const resetHaveIt = useCallback(() => {
+    const keysToReset = Object.keys(haveItOverridesRef.current);
+    haveItOverridesRef.current = {};
     setHaveItOverrides({});
     if (typeof window !== "undefined" && mealPlanId) {
-      const haveItKey = `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`;
-      localStorage.removeItem(haveItKey);
+      localStorage.removeItem(`${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`);
     }
-  }, [mealPlanId]);
+    for (const key of keysToReset) {
+      void syncItemState(key, { haveItOverride: null });
+    }
+  }, [mealPlanId, syncItemState]);
 
   return {
     extendedItems,
     needToBuyItems,
     alreadyHaveItems,
+    customItems,
     staples,
     toggleHaveIt,
     toggleChecked,
+    addCustomItem,
+    toggleCustomItem,
+    deleteCustomItem,
     setStaples,
     resetHaveIt,
     loading,
-    needToBuyCount: needToBuyItems.length,
+    storageUnavailable,
+    needToBuyCount: needToBuyItems.length + customItems.length,
     alreadyHaveCount: alreadyHaveItems.length,
   };
 }

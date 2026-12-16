@@ -4,9 +4,15 @@ interface OnboardingCompleteProps {
   onDone: () => void;
   dietaryCount: number;
   ingredientCount: number;
+  starterMealsAddedCount?: number;
 }
 
-export default function OnboardingComplete({ onDone, dietaryCount, ingredientCount }: OnboardingCompleteProps) {
+export default function OnboardingComplete({
+  onDone,
+  dietaryCount,
+  ingredientCount,
+  starterMealsAddedCount = 0,
+}: OnboardingCompleteProps) {
   return (
     <div className="flex flex-col items-center text-center py-8 max-w-sm mx-auto">
       <div className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center mb-6">
@@ -23,7 +29,12 @@ export default function OnboardingComplete({ onDone, dietaryCount, ingredientCou
         {ingredientCount > 0 && (
           <span className="block">{ingredientCount} {ingredientCount === 1 ? 'ingredient' : 'ingredients'} to avoid saved.</span>
         )}
-        {dietaryCount === 0 && ingredientCount === 0 && (
+        {starterMealsAddedCount > 0 && (
+          <span className="block">
+            {starterMealsAddedCount} starter {starterMealsAddedCount === 1 ? 'meal' : 'meals'} added to your recipe box.
+          </span>
+        )}
+        {dietaryCount === 0 && ingredientCount === 0 && starterMealsAddedCount === 0 && (
           <span>Your profile is ready — you can update preferences any time from your profile.</span>
         )}
       </p>

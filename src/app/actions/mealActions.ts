@@ -118,7 +118,9 @@ export async function duplicateMealAction(
 
     const { data: original, error: fetchError } = await supabase
       .from("meals")
-      .select("name, meal_type, description, ingredients, instructions, tags, source_url, image_url")
+      .select(
+        "name, meal_type, description, ingredients, instructions, tags, source_url, image_url, prep_time_minutes, cook_time_minutes, servings",
+      )
       .eq("id", mealId)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -133,12 +135,22 @@ export async function duplicateMealAction(
       return { success: false, error: MEAL_LIMIT_MESSAGE };
     }
 
+    const {
+      prep_time_minutes: origPrep,
+      cook_time_minutes: origCook,
+      servings: origServings,
+      ...baseOriginal
+    } = original;
+
     const { data: copy, error: insertError } = await supabase
       .from("meals")
       .insert({
-        ...original,
+        ...baseOriginal,
         name: `${original.name} (Copy)`,
         ingredients: parseIngredients(original.ingredients),
+        ...(typeof origPrep === "number" ? { prep_time_minutes: origPrep } : {}),
+        ...(typeof origCook === "number" ? { cook_time_minutes: origCook } : {}),
+        ...(typeof origServings === "number" ? { servings: origServings } : {}),
         user_id: user.id,
       })
       .select("*")
@@ -147,14 +159,23 @@ export async function duplicateMealAction(
     if (insertError) throw insertError;
 
     revalidatePath("/meals");
+    const {
+      prep_time_minutes: copyPrep,
+      cook_time_minutes: copyCook,
+      servings: copyServings,
+      ...copyRest
+    } = copy;
     return {
       success: true,
       meal: {
-        ...copy,
+        ...copyRest,
         id: String(copy.id),
         tags: copy.tags ?? [],
         ingredients: parseIngredients(copy.ingredients),
         sourceUrl: copy.source_url ?? undefined,
+        ...(typeof copyPrep === "number" ? { prep_time_minutes: copyPrep } : {}),
+        ...(typeof copyCook === "number" ? { cook_time_minutes: copyCook } : {}),
+        ...(typeof copyServings === "number" ? { servings: copyServings } : {}),
       } as Meal,
     };
   } catch (error) {

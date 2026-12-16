@@ -406,6 +406,68 @@ describe('POST /api/meals', () => {
     const inserted = chain.insert.mock.calls[0][0];
     expect(inserted.ingredients).toEqual([{ name: 'Eggs', quantity: 2, unit: '' }]);
     expect(inserted.source_url).toBeNull();
+    expect(inserted).not.toHaveProperty('prep_time_minutes');
+    expect(inserted).not.toHaveProperty('cook_time_minutes');
+    expect(inserted).not.toHaveProperty('servings');
+  });
+
+  it('persists prep_time_minutes, cook_time_minutes, and servings when provided', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const returnedMeal = {
+      id: MEAL_ID,
+      name: 'Roast Chicken',
+      tags: [],
+      source_url: null,
+      prep_time_minutes: 15,
+      cook_time_minutes: 60,
+      servings: 4,
+    };
+    const chain = mockMealsCreateChain({ count: 0, upsertData: returnedMeal });
+    mockSupabase.from.mockImplementation(
+      mockFromByTable({ profiles: mockProfileChain({ subscription_status: 'free' }) }, chain),
+    );
+
+    const req = new Request('http://localhost/api/meals', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: 'Roast Chicken',
+        prep_time_minutes: 15,
+        cook_time_minutes: 60,
+        servings: 4,
+      }),
+    });
+    const response = await POST(
+      req as unknown as import('next/server').NextRequest,
+    );
+    const json = await response.json();
+    expect(response.status).toBe(200);
+    const inserted = chain.insert.mock.calls[0][0];
+    expect(inserted.prep_time_minutes).toBe(15);
+    expect(inserted.cook_time_minutes).toBe(60);
+    expect(inserted.servings).toBe(4);
+    expect(json.prep_time_minutes).toBe(15);
+    expect(json.cook_time_minutes).toBe(60);
+    expect(json.servings).toBe(4);
+  });
+
+  it('returns 400 on invalid recipe metadata numbers', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const req = new Request('http://localhost/api/meals', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Bad Servings', servings: 0 }),
+    });
+    const response = await POST(
+      req as unknown as import('next/server').NextRequest,
+    );
+    expect(response.status).toBe(400);
   });
 });
 
@@ -543,5 +605,64 @@ describe('PATCH /api/meals', () => {
     const updateCalls = mockFrom.update.mock.calls;
     expect(updateCalls).toHaveLength(1);
     expect(updateCalls[0][0]).toEqual({ image_url: null });
+  });
+
+  it('updates and clears prep_time_minutes, cook_time_minutes, and servings', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const updatedMeal = {
+      id: MEAL_ID,
+      name: 'Pasta',
+      tags: [],
+      source_url: null,
+      prep_time_minutes: 10,
+      cook_time_minutes: null,
+      servings: 2,
+    };
+    const mockFrom = mockUpdateChain(updatedMeal, null);
+    mockSupabase.from.mockReturnValue(mockFrom);
+
+    const req = new Request('http://localhost/api/meals', {
+      method: 'PATCH',
+      body: JSON.stringify({
+        id: MEAL_ID,
+        prep_time_minutes: 10,
+        cook_time_minutes: null,
+        servings: 2,
+      }),
+    });
+    const response = await PATCH(
+      req as unknown as import('next/server').NextRequest,
+    );
+    expect(response.status).toBe(200);
+    expect(mockFrom.update).toHaveBeenCalledWith({
+      prep_time_minutes: 10,
+      cook_time_minutes: null,
+      servings: 2,
+    });
+
+    const json = await response.json();
+    expect(json.prep_time_minutes).toBe(10);
+    expect(json.cook_time_minutes).toBeUndefined();
+    expect(json.servings).toBe(2);
+  });
+
+  it('returns 400 when PATCH receives invalid metadata values', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const req = new Request('http://localhost/api/meals', {
+      method: 'PATCH',
+      body: JSON.stringify({ id: MEAL_ID, prep_time_minutes: -5 }),
+    });
+    const response = await PATCH(
+      req as unknown as import('next/server').NextRequest,
+    );
+    expect(response.status).toBe(400);
   });
 });
