@@ -85,6 +85,9 @@ export default function EditMealPage() {
     instructions: meal.instructions ?? "",
     sourceUrl: meal.sourceUrl ?? "",
     image_url: meal.image_url ?? "",
+    prep_time_minutes: meal.prep_time_minutes,
+    cook_time_minutes: meal.cook_time_minutes,
+    servings: meal.servings,
   };
 
   return (

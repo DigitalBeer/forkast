@@ -27,6 +27,9 @@ const localStorageMealSchema = z.object({
   ingredients: z.union([z.string(), z.array(ingredientSchema)]).optional(),
   instructions: z.string().optional(),
   image_url: z.string().optional(),
+  prep_time_minutes: z.number().int().min(0).optional(),
+  cook_time_minutes: z.number().int().min(0).optional(),
+  servings: z.number().int().positive().optional(),
   last_prepared: z.string().optional(),
   usage_count: z.number().optional(),
   created_at: z.string().optional(),
@@ -45,13 +48,16 @@ export interface StorageAdapter {
 
 /** Convert a `meals` row (snake_case, jsonb ingredients) into a `Meal`. */
 export function mealFromRow(row: Record<string, unknown>): Meal {
-  const { source_url, ...rest } = row;
+  const { source_url, prep_time_minutes, cook_time_minutes, servings, ...rest } = row;
   return {
     ...(rest as unknown as Meal),
     id: String(row.id),
     tags: Array.isArray(row.tags) ? (row.tags as string[]) : [],
     ingredients: parseIngredients(row.ingredients),
     sourceUrl: typeof source_url === "string" ? source_url : undefined,
+    ...(typeof prep_time_minutes === "number" ? { prep_time_minutes } : {}),
+    ...(typeof cook_time_minutes === "number" ? { cook_time_minutes } : {}),
+    ...(typeof servings === "number" ? { servings } : {}),
   };
 }
 
@@ -82,6 +88,13 @@ class SupabaseAdapter implements StorageAdapter {
       instructions: data.instructions,
       image_url: (data as { image_url?: string }).image_url || undefined,
       source_url: data.sourceUrl || null,
+      ...(typeof data.prep_time_minutes === "number"
+        ? { prep_time_minutes: data.prep_time_minutes }
+        : {}),
+      ...(typeof data.cook_time_minutes === "number"
+        ? { cook_time_minutes: data.cook_time_minutes }
+        : {}),
+      ...(typeof data.servings === "number" ? { servings: data.servings } : {}),
     };
     const { data: meal, error } = await supabase.from("meals").upsert(payload).select().single();
     if (error) throw error;
