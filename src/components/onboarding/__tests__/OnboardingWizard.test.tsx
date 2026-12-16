@@ -5,7 +5,9 @@ import OnboardingWizard from '../OnboardingWizard';
 import DietaryPreferencesStep from '../DietaryPreferencesStep';
 import DislikedIngredientsStep from '../DislikedIngredientsStep';
 import MealTypeStep from '../MealTypeStep';
+import StarterMealsStep from '../StarterMealsStep';
 import OnboardingComplete from '../OnboardingComplete';
+import { STARTER_MEALS } from '@/lib/data/starter-meals';
 
 // ---------------------------------------------------------------------------
 // DietaryPreferencesStep
@@ -161,6 +163,84 @@ describe('MealTypeStep', () => {
 });
 
 // ---------------------------------------------------------------------------
+// StarterMealsStep
+// ---------------------------------------------------------------------------
+describe('StarterMealsStep', () => {
+  it('renders starter meal cards filtered by dietary preferences and disliked ingredients', () => {
+    render(
+      <StarterMealsStep
+        dietaryPreferences={['vegan']}
+        dislikedIngredients={['peanuts']}
+        selectedIds={[]}
+        onChange={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Berry Chia Overnight Oats')).toBeInTheDocument();
+    expect(screen.queryByText('Classic Beef Spaghetti Bolognese')).not.toBeInTheDocument();
+    expect(screen.queryByText('Peanut Sesame Soba Noodles with Edamame')).not.toBeInTheDocument();
+  });
+
+  it('filters cards by category pills', async () => {
+    render(
+      <StarterMealsStep
+        dietaryPreferences={[]}
+        dislikedIngredients={[]}
+        selectedIds={[]}
+        onChange={vi.fn()}
+      />
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Breakfast' }));
+    expect(screen.getByText('Berry Chia Overnight Oats')).toBeInTheDocument();
+    expect(screen.queryByText('Classic Beef Spaghetti Bolognese')).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Dinner' }));
+    expect(screen.getByText('Classic Beef Spaghetti Bolognese')).toBeInTheDocument();
+    expect(screen.queryByText('Berry Chia Overnight Oats')).not.toBeInTheDocument();
+  });
+
+  it('shows narrow-results fallback notice and Show all toggle when < 3 meals match', async () => {
+    render(
+      <StarterMealsStep
+        dietaryPreferences={['vegan', 'keto']}
+        dislikedIngredients={[]}
+        selectedIds={[]}
+        onChange={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/only 1 starter meal matches your current filters/i)).toBeInTheDocument();
+    const showAllBtn = screen.getByRole('button', { name: 'Show all' });
+    await userEvent.click(showAllBtn);
+
+    expect(screen.getByText('Classic Beef Spaghetti Bolognese')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Show matching only' })).toBeInTheDocument();
+  });
+
+  it('supports Select recommended, Clear all, and toggling individual cards', async () => {
+    const onChange = vi.fn();
+    render(
+      <StarterMealsStep
+        dietaryPreferences={[]}
+        dislikedIngredients={[]}
+        selectedIds={[STARTER_MEALS[0].id]}
+        onChange={onChange}
+      />
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Select recommended' }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.arrayContaining([STARTER_MEALS[0].id]));
+    expect(onChange.mock.calls[0][0]).toHaveLength(8);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(onChange).toHaveBeenLastCalledWith([]);
+
+    await userEvent.click(screen.getByText(STARTER_MEALS[1].name));
+    expect(onChange).toHaveBeenLastCalledWith([STARTER_MEALS[0].id, STARTER_MEALS[1].id]);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // OnboardingComplete
 // ---------------------------------------------------------------------------
 describe('OnboardingComplete', () => {
@@ -179,7 +259,19 @@ describe('OnboardingComplete', () => {
     expect(screen.getByText(/2 ingredients to avoid saved/i)).toBeInTheDocument();
   });
 
-  it('shows fallback message when both counts are 0', () => {
+  it('shows starter meals added count when > 0', () => {
+    render(
+      <OnboardingComplete
+        onDone={vi.fn()}
+        dietaryCount={0}
+        ingredientCount={0}
+        starterMealsAddedCount={8}
+      />
+    );
+    expect(screen.getByText(/8 starter meals added to your recipe box/i)).toBeInTheDocument();
+  });
+
+  it('shows fallback message when all counts are 0', () => {
     render(<OnboardingComplete onDone={vi.fn()} dietaryCount={0} ingredientCount={0} />);
     expect(screen.getByText(/update preferences any time/i)).toBeInTheDocument();
   });
@@ -197,7 +289,15 @@ describe('OnboardingComplete', () => {
 // ---------------------------------------------------------------------------
 describe('OnboardingWizard', () => {
   beforeEach(() => {
-    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true }) });
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/meals/starter-pack') {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ createdCount: 8, skippedCount: 0, meals: [] }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true }) });
+    });
   });
 
   it('starts on step 1 (Dietary)', () => {
@@ -205,11 +305,12 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText('Dietary Preferences')).toBeInTheDocument();
   });
 
-  it('shows progress step labels', () => {
+  it('shows all 4 progress step labels', () => {
     render(<OnboardingWizard onComplete={vi.fn()} onSkip={vi.fn()} />);
     expect(screen.getByText('Dietary')).toBeInTheDocument();
     expect(screen.getByText('Ingredients')).toBeInTheDocument();
     expect(screen.getByText('Meal Types')).toBeInTheDocument();
+    expect(screen.getByText('Starter Meals')).toBeInTheDocument();
   });
 
   it('advances to step 2 on Next click', async () => {
@@ -225,34 +326,57 @@ describe('OnboardingWizard', () => {
     expect(screen.getByText('Dietary Preferences')).toBeInTheDocument();
   });
 
-  it('advances through all steps to completion', async () => {
+  it('pre-selects up to 8 matching starter meals upon entering step 4 and saves them on Finish', async () => {
     render(<OnboardingWizard onComplete={vi.fn()} onSkip={vi.fn()} />);
     await userEvent.click(screen.getByText('Next'));
     await userEvent.click(screen.getByText('Next'));
+    await userEvent.click(screen.getByText('Next'));
+
+    expect(screen.getByText('8 selected')).toBeInTheDocument();
+
     await userEvent.click(screen.getByText('Finish'));
     await waitFor(() => {
       expect(screen.getByText(/you're all set/i)).toBeInTheDocument();
     });
+    expect(screen.getByText(/8 starter meals added to your recipe box/i)).toBeInTheDocument();
+
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/profile/preferences',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.stringContaining('"onboardingCompleted":true'),
+      })
+    );
+    expect(global.fetch).toHaveBeenCalledWith(
+      '/api/meals/starter-pack',
+      expect.objectContaining({
+        method: 'POST',
+        body: expect.stringContaining('"starterIds"'),
+      })
+    );
   });
 
-  it('calls PUT /api/profile/preferences with onboardingCompleted=true on Finish', async () => {
+  it('does not call POST /api/meals/starter-pack when starter meals are cleared before Finish', async () => {
     render(<OnboardingWizard onComplete={vi.fn()} onSkip={vi.fn()} />);
     await userEvent.click(screen.getByText('Next'));
     await userEvent.click(screen.getByText('Next'));
-    await userEvent.click(screen.getByText('Finish'));
+    await userEvent.click(screen.getByText('Next'));
 
+    await userEvent.click(screen.getByRole('button', { name: 'Clear all' }));
+    expect(screen.getByText('0 selected')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByText('Finish'));
     await waitFor(() => {
-      expect(global.fetch).toHaveBeenCalledWith(
-        '/api/profile/preferences',
-        expect.objectContaining({
-          method: 'PUT',
-          body: expect.stringContaining('"onboardingCompleted":true'),
-        })
-      );
+      expect(screen.getByText(/you're all set/i)).toBeInTheDocument();
     });
+
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      '/api/meals/starter-pack',
+      expect.anything()
+    );
   });
 
-  it('Skip saves what was picked, marks onboarding done and calls onSkip', async () => {
+  it('Skip saves what was picked, marks onboarding done and calls onSkip without importing starter meals', async () => {
     const onSkip = vi.fn();
     render(<OnboardingWizard onComplete={vi.fn()} onSkip={onSkip} />);
     await userEvent.click(screen.getByText('Skip for now'));
@@ -267,9 +391,13 @@ describe('OnboardingWizard', () => {
       );
       expect(onSkip).toHaveBeenCalled();
     });
+    expect(global.fetch).not.toHaveBeenCalledWith(
+      '/api/meals/starter-pack',
+      expect.anything()
+    );
   });
 
-  it('does not claim success when saving fails', async () => {
+  it('does not claim success when saving preferences fails', async () => {
     global.fetch = vi.fn().mockImplementation((_url: string, init?: RequestInit) =>
       Promise.resolve(
         init?.method === 'PUT'
@@ -280,10 +408,37 @@ describe('OnboardingWizard', () => {
     render(<OnboardingWizard onComplete={vi.fn()} onSkip={vi.fn()} />);
     await userEvent.click(screen.getByText('Next'));
     await userEvent.click(screen.getByText('Next'));
+    await userEvent.click(screen.getByText('Next'));
     await userEvent.click(screen.getByText('Finish'));
 
     await waitFor(() => {
       expect(screen.getByText(/could not save your preferences/i)).toBeInTheDocument();
+    });
+    expect(screen.queryByText(/you're all set/i)).not.toBeInTheDocument();
+  });
+
+  it('shows starter-pack API error and stays on step 4 when starter meal import fails', async () => {
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (url === '/api/meals/starter-pack') {
+        return Promise.resolve({
+          ok: false,
+          json: async () => ({
+            error: 'Free plan is limited to 42 meals.',
+            code: 'MEAL_LIMIT_REACHED',
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: async () => ({ success: true }) });
+    });
+
+    render(<OnboardingWizard onComplete={vi.fn()} onSkip={vi.fn()} />);
+    await userEvent.click(screen.getByText('Next'));
+    await userEvent.click(screen.getByText('Next'));
+    await userEvent.click(screen.getByText('Next'));
+    await userEvent.click(screen.getByText('Finish'));
+
+    await waitFor(() => {
+      expect(screen.getByText(/free plan is limited to 42 meals/i)).toBeInTheDocument();
     });
     expect(screen.queryByText(/you're all set/i)).not.toBeInTheDocument();
   });
@@ -306,6 +461,7 @@ describe('OnboardingWizard', () => {
 
   it('shows Finish label on last step instead of Next', async () => {
     render(<OnboardingWizard onComplete={vi.fn()} onSkip={vi.fn()} />);
+    await userEvent.click(screen.getByText('Next'));
     await userEvent.click(screen.getByText('Next'));
     await userEvent.click(screen.getByText('Next'));
     expect(screen.getByText('Finish')).toBeInTheDocument();

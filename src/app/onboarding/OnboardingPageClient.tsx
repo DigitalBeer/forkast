@@ -30,12 +30,12 @@ export default function OnboardingPageClient() {
   };
 
   return (
-    <div className="min-h-screen flex items-start justify-center pt-12 px-4">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-sm border border-gray-200 p-6 sm:p-8">
+    <div className="min-h-screen flex items-start justify-center pt-12 px-4 pb-12">
+      <div className="w-full max-w-2xl bg-white rounded-2xl shadow-sm border border-gray-200 p-6 sm:p-8">
         <div className="mb-8 text-center">
           <h1 className="text-2xl font-bold text-gray-900">Taste Preferences</h1>
           <p className="text-sm text-gray-500 mt-1">
-            Your diet, ingredients to avoid, and the kinds of meals you like.
+            Your diet, ingredients to avoid, meal styles, and starter recipes.
           </p>
         </div>
         <OnboardingWizard onComplete={finish} onSkip={finish} />
