@@ -53,6 +53,7 @@ export async function GET(
         shareToken: share.share_token,
         shareUrl: `${baseUrl}/shared/${share.share_token}`,
         includeDetails: share.include_details,
+        includeShoppingList: Boolean(share.include_shopping_list),
         expiresAt: share.expires_at,
         createdAt: share.created_at
       }));

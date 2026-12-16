@@ -71,6 +71,7 @@ export function resolveRecommendationMealType(value: unknown): string {
 
 export const createShareSchema = z.object({
   includeDetails: z.boolean().optional().default(false),
+  includeShoppingList: z.boolean().optional().default(false),
   expiresAt: z.union([z.string(), z.null()]).optional(),
 });
 

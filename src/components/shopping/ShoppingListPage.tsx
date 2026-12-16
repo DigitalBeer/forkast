@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import { parseISO } from 'date-fns';
 import Link from 'next/link';
-import { ArrowLeft, Printer, ShoppingCart } from 'lucide-react';
+import { ArrowLeft, Copy, Printer, ShoppingCart } from 'lucide-react';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { ShoppingListTable } from './ShoppingListTable';
 import { MealGroupedView } from './MealGroupedView';
@@ -26,6 +27,33 @@ interface ShoppingListPageProps {
 
 type ViewMode = 'by-item' | 'by-meal';
 
+const COPY_CATEGORY_ORDER = [
+    'produce',
+    'dairy',
+    'meat',
+    'seafood',
+    'bakery',
+    'pantry',
+    'other',
+];
+
+const COPY_CATEGORY_NAMES: Record<string, string> = {
+    produce: 'Produce',
+    dairy: 'Dairy',
+    meat: 'Meat',
+    seafood: 'Seafood',
+    bakery: 'Bakery',
+    pantry: 'Pantry',
+    other: 'Other',
+};
+
+function formatCopyQuantity(quantity: number): string {
+    if (quantity === Math.floor(quantity)) {
+        return quantity.toString();
+    }
+    return quantity.toFixed(2).replace(/\.?0+$/, '');
+}
+
 export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
@@ -37,8 +65,12 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
     const {
         needToBuyItems,
         alreadyHaveItems,
+        customItems,
         toggleHaveIt,
         toggleChecked,
+        addCustomItem,
+        toggleCustomItem,
+        deleteCustomItem,
         setStaples,
         needToBuyCount,
         alreadyHaveCount,
@@ -53,7 +85,6 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
             setError(null);
 
             try {
-                // Fetch meal plan details
                 const planRes = await fetch(`/api/meal-plans/${mealPlanId}`);
                 if (!planRes.ok) {
                     throw new Error('Failed to load meal plan');
@@ -61,7 +92,6 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
                 const planData = await planRes.json();
                 setMealPlan(planData);
 
-                // Fetch shopping list items
                 const listRes = await fetch(`/api/shopping-list?mealPlanId=${mealPlanId}`);
                 if (!listRes.ok) {
                     const body = await listRes.json().catch(() => null);
@@ -82,6 +112,53 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
 
     const handlePrint = () => {
         window.print();
+    };
+
+    const handleCopyList = async () => {
+        const allNeedToBuy = [
+            ...needToBuyItems.map((item) => ({
+                name: item.name,
+                quantity: item.quantity,
+                unit: item.unit,
+                category: item.category || 'other',
+            })),
+            ...customItems.map((item) => ({
+                name: item.name,
+                quantity: item.quantity,
+                unit: item.unit,
+                category: item.category || 'other',
+            })),
+        ];
+
+        if (allNeedToBuy.length === 0) {
+            toast.info('Nothing to copy — all items are marked as Have it');
+            return;
+        }
+
+        const byCategory: Record<string, typeof allNeedToBuy> = {};
+        for (const item of allNeedToBuy) {
+            const cat = item.category || 'other';
+            if (!byCategory[cat]) byCategory[cat] = [];
+            byCategory[cat].push(item);
+        }
+
+        const sections = COPY_CATEGORY_ORDER.filter(
+            (cat) => byCategory[cat]?.length > 0,
+        ).map((cat) => {
+            const lines = byCategory[cat].map((item) => {
+                const qty = formatCopyQuantity(item.quantity);
+                const unitPart = item.unit ? ` ${item.unit}` : '';
+                return `- ${qty}${unitPart} ${item.name}`;
+            });
+            return `${COPY_CATEGORY_NAMES[cat] || cat}:\n${lines.join('\n')}`;
+        });
+
+        try {
+            await navigator.clipboard.writeText(sections.join('\n\n'));
+            toast.success('Shopping list copied to clipboard');
+        } catch {
+            toast.error('Failed to copy shopping list');
+        }
     };
 
     const formatDateRange = () => {
@@ -123,7 +200,7 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
                 {/* Header */}
                 <div className="bg-white border-b border-gray-200">
                     <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                             <div className="flex items-center gap-4">
                                 <Link
                                     href={`/meal-plans/${mealPlanId}`}
@@ -137,8 +214,16 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-3">
+                            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
                                 <StaplesManager onStaplesChange={setStaples} />
+                                <Button
+                                    variant="outline"
+                                    onClick={handleCopyList}
+                                    disabled={needToBuyItems.length === 0 && customItems.length === 0}
+                                >
+                                    <Copy className="w-4 h-4 mr-2" />
+                                    Copy list
+                                </Button>
                                 <Button variant="outline" onClick={handlePrint}>
                                     <Printer className="w-4 h-4 mr-2" />
                                     Print
@@ -174,40 +259,57 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
 
                 {/* Main Content */}
                 <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-                    {items.length === 0 ? (
-                        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center">
-                            <ShoppingCart className="w-12 h-12 text-gray-300 mx-auto mb-3" />
-                            <h2 className="text-lg font-semibold text-gray-900 mb-1">
-                                {emptyReason === 'no_meals'
-                                    ? 'This meal plan has no meals yet'
-                                    : 'No ingredients to shop for yet'}
-                            </h2>
-                            <p className="text-sm text-gray-600 mb-6 max-w-md mx-auto">
-                                {emptyReason === 'no_meals'
-                                    ? 'Add meals to this week in the planner to automatically build your shopping list.'
-                                    : 'The meals in this plan do not have any ingredients listed yet. Edit your meals to add ingredients.'}
-                            </p>
-                            <div className="flex flex-wrap justify-center gap-3">
-                                {mealPlan && (
-                                    <Link href={`/planner?start=${mealPlan.startDate}`}>
-                                        <Button>
-                                            {emptyReason === 'no_meals' ? 'Open Planner' : 'Edit Week in Planner'}
-                                        </Button>
-                                    </Link>
-                                )}
-                                {emptyReason !== 'no_meals' && (
-                                    <Link href="/meals">
-                                        <Button variant="outline">Manage Meals</Button>
-                                    </Link>
-                                )}
+                    {items.length === 0 && customItems.length === 0 ? (
+                        <div className="space-y-6">
+                            <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center">
+                                <ShoppingCart className="w-12 h-12 text-gray-300 mx-auto mb-3" />
+                                <h2 className="text-lg font-semibold text-gray-900 mb-1">
+                                    {emptyReason === 'no_meals'
+                                        ? 'This meal plan has no meals yet'
+                                        : 'No ingredients to shop for yet'}
+                                </h2>
+                                <p className="text-sm text-gray-600 mb-6 max-w-md mx-auto">
+                                    {emptyReason === 'no_meals'
+                                        ? 'Add meals to this week in the planner to automatically build your shopping list.'
+                                        : 'The meals in this plan do not have any ingredients listed yet. Edit your meals to add ingredients.'}
+                                </p>
+                                <div className="flex flex-wrap justify-center gap-3">
+                                    {mealPlan && (
+                                        <Link href={`/planner?start=${mealPlan.startDate}`}>
+                                            <Button>
+                                                {emptyReason === 'no_meals' ? 'Open Planner' : 'Edit Week in Planner'}
+                                            </Button>
+                                        </Link>
+                                    )}
+                                    {emptyReason !== 'no_meals' && (
+                                        <Link href="/meals">
+                                            <Button variant="outline">Manage Meals</Button>
+                                        </Link>
+                                    )}
+                                </div>
                             </div>
+
+                            <ShoppingListTable
+                                needToBuyItems={needToBuyItems}
+                                alreadyHaveItems={alreadyHaveItems}
+                                customItems={customItems}
+                                onToggleHaveIt={toggleHaveIt}
+                                onToggleChecked={toggleChecked}
+                                onAddCustomItem={addCustomItem}
+                                onToggleCustomItem={toggleCustomItem}
+                                onDeleteCustomItem={deleteCustomItem}
+                            />
                         </div>
                     ) : viewMode === 'by-item' ? (
                         <ShoppingListTable
                             needToBuyItems={needToBuyItems}
                             alreadyHaveItems={alreadyHaveItems}
+                            customItems={customItems}
                             onToggleHaveIt={toggleHaveIt}
                             onToggleChecked={toggleChecked}
+                            onAddCustomItem={addCustomItem}
+                            onToggleCustomItem={toggleCustomItem}
+                            onDeleteCustomItem={deleteCustomItem}
                         />
                     ) : (
                         <MealGroupedView
@@ -215,8 +317,12 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
                             items={items}
                             needToBuyItems={needToBuyItems}
                             alreadyHaveItems={alreadyHaveItems}
+                            customItems={customItems}
                             onToggleHaveIt={toggleHaveIt}
                             onToggleChecked={toggleChecked}
+                            onAddCustomItem={addCustomItem}
+                            onToggleCustomItem={toggleCustomItem}
+                            onDeleteCustomItem={deleteCustomItem}
                         />
                     )}
                 </div>

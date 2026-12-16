@@ -1,10 +1,22 @@
 import type { Ingredient } from "@/types/meal";
+import { convertVolume, convertWeight } from "@/lib/measurements/conversions";
 
 export interface ShoppingListItem {
   name: string;
   quantity: number;
   unit: string;
   category: string;
+}
+
+export interface CustomShoppingItem {
+  id: number;
+  mealPlanId: number;
+  name: string;
+  quantity: number;
+  unit: string;
+  category: string;
+  isChecked: boolean;
+  createdAt?: string;
 }
 
 export class IngredientFormatError extends Error {
@@ -314,30 +326,133 @@ export function parseIngredientsField(raw: unknown): Ingredient[] {
   return parsed;
 }
 
+const UNIT_ALIASES: Record<string, string> = {
+  cups: "cup",
+  tablespoons: "tbsp",
+  tablespoon: "tbsp",
+  teaspoons: "tsp",
+  teaspoon: "tsp",
+  grams: "g",
+  gram: "g",
+  kilograms: "kg",
+  kilogram: "kg",
+  milliliters: "ml",
+  millilitres: "ml",
+  milliliter: "ml",
+  millilitre: "ml",
+  liters: "l",
+  litres: "l",
+  liter: "l",
+  litre: "l",
+  lbs: "lb",
+  pound: "lb",
+  pounds: "lb",
+  ounces: "oz",
+  ounce: "oz",
+};
+
+/**
+ * Normalize unit aliases (e.g. "cups" -> "cup", "grams" -> "g") to canonical lowercase units.
+ */
+export function normalizeUnit(unit: string): string {
+  const cleaned = unit.trim().toLowerCase();
+  return UNIT_ALIASES[cleaned] ?? cleaned;
+}
+
+function roundQuantity(value: number): number {
+  return Math.round(value * 1000) / 1000;
+}
+
+type MergeBucket =
+  | { kind: "weight_metric"; name: string; category: string; baseTotal: number }
+  | { kind: "volume_metric"; name: string; category: string; baseTotal: number }
+  | { kind: "exact"; name: string; unit: string; category: string; baseTotal: number };
+
 export function aggregateIngredients(ingredients: Ingredient[]): ShoppingListItem[] {
-  const map = new Map<string, ShoppingListItem>();
+  const map = new Map<string, MergeBucket>();
 
   for (const ing of ingredients) {
     const name = normalizeName(ing.name);
-    const unit = (ing.unit || "").trim().toLowerCase();
-    const key = `${name}|${unit}`;
+    const unit = normalizeUnit(ing.unit || "");
     const qty = typeof ing.quantity === "number" && Number.isFinite(ing.quantity) ? ing.quantity : 1;
 
-    if (!map.has(key)) {
-      map.set(key, {
-        name,
-        quantity: Math.round(qty * 1000) / 1000,
-        unit,
-        category: categorizeIngredient(name),
-      });
+    let key: string;
+    let kind: MergeBucket["kind"];
+    let baseQty: number;
+
+    if (unit === "g" || unit === "kg") {
+      key = `${name}|__weight_metric__`;
+      kind = "weight_metric";
+      baseQty = convertWeight(qty, unit, "g");
+    } else if (unit === "ml" || unit === "l") {
+      key = `${name}|__volume_metric__`;
+      kind = "volume_metric";
+      baseQty = unit === "ml" ? convertVolume(qty, "ml", "ml") : qty * 1000;
     } else {
-      const curr = map.get(key)!;
-      curr.quantity = Math.round((curr.quantity + qty) * 1000) / 1000;
+      key = `${name}|${unit}`;
+      kind = "exact";
+      baseQty = qty;
+    }
+
+    const existing = map.get(key);
+    if (!existing) {
+      const category = categorizeIngredient(name);
+      if (kind === "exact") {
+        map.set(key, { kind: "exact", name, unit, category, baseTotal: baseQty });
+      } else {
+        map.set(key, { kind, name, category, baseTotal: baseQty });
+      }
+    } else {
+      existing.baseTotal += baseQty;
+    }
+  }
+
+  const result: ShoppingListItem[] = [];
+  for (const bucket of map.values()) {
+    if (bucket.kind === "weight_metric") {
+      if (bucket.baseTotal >= 1000) {
+        result.push({
+          name: bucket.name,
+          quantity: roundQuantity(convertWeight(bucket.baseTotal, "g", "kg")),
+          unit: "kg",
+          category: bucket.category,
+        });
+      } else {
+        result.push({
+          name: bucket.name,
+          quantity: roundQuantity(bucket.baseTotal),
+          unit: "g",
+          category: bucket.category,
+        });
+      }
+    } else if (bucket.kind === "volume_metric") {
+      if (bucket.baseTotal >= 1000) {
+        result.push({
+          name: bucket.name,
+          quantity: roundQuantity(bucket.baseTotal / 1000),
+          unit: "l",
+          category: bucket.category,
+        });
+      } else {
+        result.push({
+          name: bucket.name,
+          quantity: roundQuantity(bucket.baseTotal),
+          unit: "ml",
+          category: bucket.category,
+        });
+      }
+    } else {
+      result.push({
+        name: bucket.name,
+        quantity: roundQuantity(bucket.baseTotal),
+        unit: bucket.unit,
+        category: bucket.category,
+      });
     }
   }
 
   // sort by category then name
-  return Array.from(map.values()).sort((a, b) => {
+  return result.sort((a, b) => {
     if (a.category === b.category) return a.name.localeCompare(b.name);
     return a.category.localeCompare(b.category);
   });
