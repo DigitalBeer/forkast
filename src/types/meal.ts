@@ -15,6 +15,9 @@ export interface Meal {
   tags: string[];
   ingredients?: Ingredient[];
   instructions?: string;
+  prep_time_minutes?: number;
+  cook_time_minutes?: number;
+  servings?: number;
   created_at?: string;
   last_prepared?: string; // ISO date string
   usage_count?: number;

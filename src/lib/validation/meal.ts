@@ -12,6 +12,13 @@ const isValidUrl = (value: string) => {
   }
 };
 
+const coerceOptionalNumber = (schema: z.ZodNumber) =>
+  z.preprocess((value) => {
+    if (value === "" || value === null || value === undefined) return undefined;
+    if (typeof value === "number" && Number.isNaN(value)) return undefined;
+    return value;
+  }, schema.optional());
+
 export const mealSchema = z.object({
   name: z.string().min(1, "Name is required"),
   meal_type: z.preprocess(
@@ -69,6 +76,24 @@ export const mealSchema = z.object({
   image: z.any().optional(),
   image_url: z.string().optional(),
   instructions: z.string().optional(),
+  prep_time_minutes: coerceOptionalNumber(
+    z.coerce
+      .number()
+      .int("Prep time must be a whole number")
+      .min(0, "Prep time cannot be negative"),
+  ),
+  cook_time_minutes: coerceOptionalNumber(
+    z.coerce
+      .number()
+      .int("Cook time must be a whole number")
+      .min(0, "Cook time cannot be negative"),
+  ),
+  servings: coerceOptionalNumber(
+    z.coerce
+      .number()
+      .int("Servings must be a whole number")
+      .positive("Servings must be at least 1"),
+  ),
 });
 
 export type MealFormInputs = z.infer<typeof mealSchema>;
