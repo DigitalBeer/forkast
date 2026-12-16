@@ -1,8 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { Loader2, Sparkles, Trash2 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { format, parseISO } from 'date-fns';
 import { toast } from 'sonner';
 import { WeeklyCalendar } from '@/components/plan/WeeklyCalendar';
@@ -14,6 +15,7 @@ import { PaperPage } from '@/components/layout/PaperPage';
 import type { Meal, MealType } from '@/types/meal';
 import { MealHistoryService } from '@/lib/data/meal-history.service';
 import { markMealCooked } from '@/lib/data/meals';
+import { autoFillWeekSlots } from '@/lib/meal-plan/autofill';
 import {
   firstEmptySlot,
   placeMeal,
@@ -23,6 +25,7 @@ import {
   weekDates,
   type PlannerMeals,
 } from '@/lib/meal-plan/plan-edits';
+import { queryKeys } from '@/lib/query-keys';
 import { useAuthStore } from '@/store/auth';
 import { normalizeDietaryPreferences } from '@/lib/data/dietary-options';
 import { usePlannerUrlState } from '@/hooks/planner/usePlannerUrlState';
@@ -42,11 +45,27 @@ export default function PlannerPage() {
 
   const { meals, setMeals, planLoaded, savePlan } = useWeekPlan(weekStart);
   const { captureUndo, showUndoToast } = useUndoableEdit<PlannerMeals>(setMeals);
-  const { suggestions, error: suggestionsError } = usePlannerSuggestions({
+  const {
+    suggestions,
+    allSuggestions,
+    error: suggestionsError,
+  } = usePlannerSuggestions({
     enabled: !!user,
     dietaryTypes: filters.dietaryTypes,
     mealTypes: filters.mealTypes,
     mealCount: filters.mealCount,
+  });
+
+  const { data: allMeals = [], isLoading: allMealsLoading } = useQuery<Meal[]>({
+    queryKey: queryKeys.meals.all,
+    queryFn: async () => {
+      const response = await fetch('/api/meals');
+      if (!response.ok) return [];
+      const data = await response.json();
+      return Array.isArray(data) ? data : [];
+    },
+    enabled: !!user,
+    staleTime: 5 * 60 * 1000,
   });
 
   // Pre-fill the dietary filter from the profile (visible as selected chips).
@@ -229,6 +248,41 @@ export default function PlannerPage() {
     showUndoToast(`Replaced with "${replaceDialogMeal.meal.name}"`);
   };
 
+  const hasMealsOnBoard = useMemo(
+    () =>
+      Object.values(meals).some(dayMeals =>
+        Object.values(dayMeals ?? {}).some(Boolean),
+      ),
+    [meals],
+  );
+
+  const handleAutoFillWeek = () => {
+    const { nextMeals, addedCount } = autoFillWeekSlots({
+      weekDays,
+      existingMeals: meals,
+      pool: allSuggestions,
+      mealTypes: filters.mealTypes,
+    });
+
+    if (addedCount === 0) {
+      toast.info('No empty matching slots or meals available to auto-fill.');
+      return;
+    }
+
+    captureUndo(meals);
+    setMeals(nextMeals);
+    showUndoToast(
+      `Auto-filled ${addedCount} ${addedCount === 1 ? 'slot' : 'slots'}.`,
+    );
+  };
+
+  const handleClearWeek = () => {
+    if (!hasMealsOnBoard) return;
+    captureUndo(meals);
+    setMeals({});
+    showUndoToast('Cleared the week.');
+  };
+
   return (
     <PlannerSelectionContext.Provider
       value={{ selectedMeal, selectMeal: setSelectedMeal, placeSelected }}
@@ -244,6 +298,25 @@ export default function PlannerPage() {
             <h1 className="font-hand text-5xl font-bold text-forkast-ink leading-none">
               Plan Your Meals
             </h1>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleAutoFillWeek}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded font-serif text-sm bg-forkast-forest text-forkast-paper hover:opacity-90 transition-opacity shadow-sm wobble"
+            >
+              <Sparkles className="w-4 h-4" aria-hidden="true" />
+              Auto-fill week
+            </button>
+            <button
+              type="button"
+              onClick={handleClearWeek}
+              disabled={!hasMealsOnBoard}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded font-serif text-sm border border-forkast-rule text-forkast-crimson hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed transition-colors wobble"
+            >
+              <Trash2 className="w-4 h-4" aria-hidden="true" />
+              Clear week
+            </button>
           </div>
         </div>
 
@@ -306,7 +379,11 @@ export default function PlannerPage() {
 
           {/* Suggestions Panel - first on phones so it's reachable */}
           <div className="lg:col-span-1 order-1 lg:order-2">
-            <MealSuggestionPanel suggestions={suggestions} />
+            <MealSuggestionPanel
+              suggestions={suggestions}
+              allMeals={allMeals}
+              isLoadingAllMeals={allMealsLoading}
+            />
           </div>
         </div>
 
