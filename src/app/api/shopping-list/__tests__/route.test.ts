@@ -205,4 +205,92 @@ describe('GET /api/shopping-list', () => {
     expect(json.items).toHaveLength(1);
     expect(json.items[0]).toMatchObject({ name: 'oats', quantity: 150, unit: 'g' });
   });
+
+  it('returns 200 with emptyReason=no_meals when the plan has no planned meals', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const planData = { id: 1, user_id: 'user-1', start_date: '2024-01-01', end_date: '2024-01-07' };
+    let callCount = 0;
+    mockSupabase.from.mockImplementation(() => {
+      callCount++;
+      if (callCount === 1) {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({ data: planData, error: null }),
+            }),
+          }),
+        };
+      }
+      return {
+        select: vi.fn().mockReturnValue({
+          eq: vi.fn().mockResolvedValue({ data: [], error: null }),
+        }),
+      };
+    });
+
+    const req = createRequest('http://localhost/api/shopping-list?mealPlanId=1');
+    const response = await GET(req);
+    const json = await response.json();
+    expect(response.status).toBe(200);
+    expect(json).toEqual({
+      planId: 1,
+      count: 0,
+      items: [],
+      emptyReason: 'no_meals',
+    });
+  });
+
+  it('returns 200 with emptyReason=no_ingredients when planned meals have no ingredients', async () => {
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: { id: 'user-1' } } },
+      error: null,
+    });
+
+    const planData = { id: 1, user_id: 'user-1', start_date: '2024-01-01', end_date: '2024-01-07' };
+    const plannedMeals = [{ meal_id: 10 }];
+    const meals = [{ id: 10, name: 'Toast', ingredients: [], user_id: 'user-1' }];
+
+    let callCount = 0;
+    mockSupabase.from.mockImplementation(() => {
+      callCount++;
+      if (callCount === 1) {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockReturnValue({
+              single: vi.fn().mockResolvedValue({ data: planData, error: null }),
+            }),
+          }),
+        };
+      }
+      if (callCount === 2) {
+        return {
+          select: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({ data: plannedMeals, error: null }),
+          }),
+        };
+      }
+      return {
+        select: vi.fn().mockReturnValue({
+          in: vi.fn().mockReturnValue({
+            eq: vi.fn().mockResolvedValue({ data: meals, error: null }),
+          }),
+        }),
+      };
+    });
+
+    const req = createRequest('http://localhost/api/shopping-list?mealPlanId=1');
+    const response = await GET(req);
+    const json = await response.json();
+    expect(response.status).toBe(200);
+    expect(json).toEqual({
+      planId: 1,
+      count: 0,
+      items: [],
+      emptyReason: 'no_ingredients',
+    });
+  });
 });

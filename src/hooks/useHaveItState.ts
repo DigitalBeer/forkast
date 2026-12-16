@@ -59,7 +59,7 @@ export function useHaveItState({
 }: UseHaveItStateOptions): UseHaveItStateReturn {
   const { user } = useAuthStore();
   const [staples, setStaplesState] = useState<Staple[]>([]);
-  const [haveItItems, setHaveItItems] = useState<Set<string>>(new Set());
+  const [haveItOverrides, setHaveItOverrides] = useState<Record<string, boolean>>({});
   const [checkedItems, setCheckedItems] = useState<Set<string>>(new Set());
   const [loadedPlanId, setLoadedPlanId] = useState<string | number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -116,10 +116,25 @@ export function useHaveItState({
       const haveItKey = `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`;
       const storedHaveIt = localStorage.getItem(haveItKey);
       if (storedHaveIt) {
-        const parsed = JSON.parse(storedHaveIt);
-        setHaveItItems(Array.isArray(parsed) ? new Set(parsed) : new Set());
+        const parsed: unknown = JSON.parse(storedHaveIt);
+        if (Array.isArray(parsed)) {
+          // Migrate legacy string[] format into explicit overrides
+          const migrated: Record<string, boolean> = {};
+          for (const key of parsed) {
+            if (typeof key === "string") migrated[key] = true;
+          }
+          setHaveItOverrides(migrated);
+        } else if (parsed && typeof parsed === "object") {
+          const normalized: Record<string, boolean> = {};
+          for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+            if (typeof v === "boolean") normalized[k] = v;
+          }
+          setHaveItOverrides(normalized);
+        } else {
+          setHaveItOverrides({});
+        }
       } else {
-        setHaveItItems(new Set());
+        setHaveItOverrides({});
       }
 
       const checkedKey = `shopping_checked_${mealPlanId}`;
@@ -151,11 +166,11 @@ export function useHaveItState({
 
     try {
       const haveItKey = `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`;
-      localStorage.setItem(haveItKey, JSON.stringify(Array.from(haveItItems)));
+      localStorage.setItem(haveItKey, JSON.stringify(haveItOverrides));
     } catch (error) {
       console.error("Error persisting haveIt state:", error);
     }
-  }, [haveItItems, mealPlanId, loadedPlanId]);
+  }, [haveItOverrides, mealPlanId, loadedPlanId]);
 
   // Persist checked state when it changes (only after initial load for this plan)
   useEffect(() => {
@@ -176,7 +191,9 @@ export function useHaveItState({
     return items.map((item) => {
       const key = getItemKey(item);
       const isStaple = isStapleIngredient(item.name, staples);
-      const haveIt = haveItItems.has(key) || isStaple;
+      const haveIt = Object.prototype.hasOwnProperty.call(haveItOverrides, key)
+        ? haveItOverrides[key]
+        : isStaple;
       const isChecked = checkedItems.has(key);
 
       return {
@@ -187,7 +204,7 @@ export function useHaveItState({
         isStaple,
       };
     });
-  }, [items, staples, haveItItems, checkedItems, getItemKey]);
+  }, [items, staples, haveItOverrides, checkedItems, getItemKey]);
 
   // Split items into need-to-buy and already-have
   const { needToBuyItems, alreadyHaveItems } = useMemo(() => {
@@ -205,18 +222,24 @@ export function useHaveItState({
     return { needToBuyItems: needToBuy, alreadyHaveItems: alreadyHave };
   }, [extendedItems]);
 
-  // Toggle haveIt state
-  const toggleHaveIt = useCallback((key: string) => {
-    setHaveItItems((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) {
-        next.delete(key);
-      } else {
-        next.add(key);
-      }
-      return next;
-    });
-  }, []);
+  // Toggle haveIt state (supports undoing "Have it" and overriding pantry staples to "Need to buy")
+  const toggleHaveIt = useCallback(
+    (key: string) => {
+      const matchingItem = items.find((item) => getItemKey(item) === key);
+      const isStaple = matchingItem ? isStapleIngredient(matchingItem.name, staples) : false;
+
+      setHaveItOverrides((prev) => {
+        const currentHaveIt = Object.prototype.hasOwnProperty.call(prev, key)
+          ? prev[key]
+          : isStaple;
+        return {
+          ...prev,
+          [key]: !currentHaveIt,
+        };
+      });
+    },
+    [items, staples, getItemKey],
+  );
 
   // Toggle checked state
   const toggleChecked = useCallback((key: string) => {
@@ -238,7 +261,7 @@ export function useHaveItState({
 
   // Reset haveIt state
   const resetHaveIt = useCallback(() => {
-    setHaveItItems(new Set());
+    setHaveItOverrides({});
     if (typeof window !== "undefined" && mealPlanId) {
       const haveItKey = `${HAVE_IT_LOCAL_STORAGE_KEY}_${mealPlanId}`;
       localStorage.removeItem(haveItKey);

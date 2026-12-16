@@ -73,13 +73,22 @@ export async function deleteMealAction(
       };
     }
 
-    // Best-effort: remove the meal's uploaded photo so it isn't orphaned.
-    const imagePath = storagePathFromUrl(deletedRows[0].image_url, user.id);
-    if (imagePath) {
-      const { error: storageError } = await supabase.storage
-        .from(MEAL_IMAGES_BUCKET)
-        .remove([imagePath]);
-      if (storageError) logError("deleteMealAction (image cleanup)", storageError);
+    // Best-effort: remove the meal's uploaded photo if no other meal uses it.
+    const imageUrl = deletedRows[0].image_url;
+    const imagePath = storagePathFromUrl(imageUrl, user.id);
+    if (imagePath && typeof imageUrl === "string") {
+      const { count: remainingRefs } = await supabase
+        .from("meals")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", user.id)
+        .eq("image_url", imageUrl);
+
+      if ((remainingRefs ?? 0) === 0) {
+        const { error: storageError } = await supabase.storage
+          .from(MEAL_IMAGES_BUCKET)
+          .remove([imagePath]);
+        if (storageError) logError("deleteMealAction (image cleanup)", storageError);
+      }
     }
 
     revalidatePath("/meals");
@@ -109,7 +118,7 @@ export async function duplicateMealAction(
 
     const { data: original, error: fetchError } = await supabase
       .from("meals")
-      .select("name, meal_type, description, ingredients, instructions, tags, source_url")
+      .select("name, meal_type, description, ingredients, instructions, tags, source_url, image_url")
       .eq("id", mealId)
       .eq("user_id", user.id)
       .maybeSingle();

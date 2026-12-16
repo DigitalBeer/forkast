@@ -156,8 +156,9 @@ export function MealGroupedView({
                                   {ing.unit && `${ing.unit} `}
                                   {ing.name}
                                 </span>
-                                {!isHaveIt && (
+                                {!isHaveIt ? (
                                   <button
+                                    type="button"
                                     onClick={() =>
                                       ing.name &&
                                       onToggleHaveIt(
@@ -168,11 +169,20 @@ export function MealGroupedView({
                                   >
                                     Have it?
                                   </button>
-                                )}
-                                {isHaveIt && (
-                                  <span className="text-xs text-green-600">
-                                    (have it)
-                                  </span>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      ing.name &&
+                                      onToggleHaveIt(
+                                        `${ing.name.toLowerCase()}|${ing.unit?.toLowerCase() || ''}`,
+                                      )
+                                    }
+                                    className="text-xs px-2 py-1 rounded bg-green-50 hover:bg-blue-50 text-green-700 hover:text-blue-700 transition-colors"
+                                    title="Move back to Need to buy"
+                                  >
+                                    Have it · Need to buy
+                                  </button>
                                 )}
                               </li>
                             );

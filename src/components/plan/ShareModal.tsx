@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { addDays } from 'date-fns';
 import { Copy, Check, Share2, Trash2 } from 'lucide-react';
 import {
   Dialog,
@@ -29,6 +30,7 @@ interface Share {
 
 export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
   const [includeDetails, setIncludeDetails] = useState(false);
+  const [expiryOption, setExpiryOption] = useState<'never' | '7d' | '30d'>('never');
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const queryClient = useQueryClient();
 
@@ -45,7 +47,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
 
   // Create new share
   const createShareMutation = useMutation({
-    mutationFn: async (options: { includeDetails: boolean }) => {
+    mutationFn: async (options: { includeDetails: boolean; expiresAt: string | null }) => {
       const response = await fetch(`/api/meal-plans/${mealPlanId}/share`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -73,7 +75,13 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
   });
 
   const handleCreateShare = () => {
-    createShareMutation.mutate({ includeDetails });
+    const expiresAt =
+      expiryOption === '7d'
+        ? addDays(new Date(), 7).toISOString()
+        : expiryOption === '30d'
+          ? addDays(new Date(), 30).toISOString()
+          : null;
+    createShareMutation.mutate({ includeDetails, expiresAt });
   };
 
   const handleCopyUrl = async (url: string) => {
@@ -114,7 +122,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
           <div className="mb-6">
             <h3 className="text-sm font-medium text-gray-900 mb-3">Create New Share Link</h3>
             
-            <div className="mb-4">
+            <div className="mb-4 space-y-3">
               <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -124,6 +132,23 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
                 />
                 <span className="text-sm text-gray-700">Include meal details (ingredients & instructions)</span>
               </label>
+
+              <div>
+                <label htmlFor="share-expiry" className="block text-xs font-medium text-gray-700 mb-1">
+                  Link expiration
+                </label>
+                <select
+                  id="share-expiry"
+                  value={expiryOption}
+                  onChange={(e) => setExpiryOption(e.target.value as 'never' | '7d' | '30d')}
+                  className="w-full rounded-md border border-gray-300 px-3 py-1.5 text-sm bg-white"
+                  data-testid="share-expiry-select"
+                >
+                  <option value="never">Never expires</option>
+                  <option value="7d">Expires in 7 days</option>
+                  <option value="30d">Expires in 30 days</option>
+                </select>
+              </div>
             </div>
 
             <button
@@ -151,6 +176,7 @@ export function ShareModal({ isOpen, onClose, mealPlanId }: ShareModalProps) {
                         <p className="text-xs text-gray-500 mb-1">
                           Created {new Date(share.createdAt).toLocaleDateString()}
                           {share.includeDetails && ' • Includes details'}
+                          {share.expiresAt && ` • Expires ${new Date(share.expiresAt).toLocaleDateString()}`}
                         </p>
                         <div className="flex items-center gap-2">
                           <input

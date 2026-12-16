@@ -21,7 +21,6 @@ const SIGNED_IN_LINKS = [
   { href: '/planner', label: 'Build a Plan' },
   { href: '/meal-plans/history', label: 'Saved Plans' },
   { href: '/meals', label: 'Meals' },
-  { href: '/meals/new', label: 'New Meal' },
 ];
 
 const SIGNED_OUT_LINKS = [

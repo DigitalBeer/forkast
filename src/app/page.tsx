@@ -17,6 +17,7 @@ import { MealPhotosCarousel } from '@/components/dashboard/MealPhotosCarousel';
 import { useAuthStore } from '@/store/auth';
 import { PaperPage } from '@/components/layout/PaperPage';
 import { queryKeys } from '@/lib/query-keys';
+import { createClient } from '@/lib/supabase/client';
 import type { MealPlanData, MealPlanMeal } from '@/types/meal';
 
 interface MealPlanSummary {
@@ -50,7 +51,25 @@ export default function DashboardPage() {
 }
 
 function AuthenticatedDashboard() {
+  const user = useAuthStore(s => s.user);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+
+  const { data: fullName } = useQuery<string | null>({
+    queryKey: ['profile', 'fullName', user?.id],
+    queryFn: async () => {
+      if (!user) return null;
+      const supabase = createClient();
+      const { data } = await supabase
+        .from('profiles')
+        .select('full_name')
+        .eq('id', user.id)
+        .maybeSingle();
+      const name = typeof data?.full_name === 'string' ? data.full_name.trim() : '';
+      return name || null;
+    },
+    enabled: !!user,
+    staleTime: 5 * 60 * 1000,
+  });
 
   const {
     data: mealPlan,
@@ -146,14 +165,14 @@ function AuthenticatedDashboard() {
     const weekStart = startOfWeek(addWeeks(today, i), { weekStartsOn: 1 });
     const weekEnd = addWeeks(weekStart, 1);
     weekEnd.setDate(weekEnd.getDate() - 1);
+    const startStr = format(weekStart, 'yyyy-MM-dd');
+    const matching = upcomingPlans?.find(p => p.startDate === startStr);
     return {
-      start: format(weekStart, 'yyyy-MM-dd'),
+      start: startStr,
       end: format(weekEnd, 'yyyy-MM-dd'),
       label: format(weekStart, 'MMM d') + ' - ' + format(weekEnd, 'MMM d'),
-      hasPlans:
-        upcomingPlans?.some(
-          p => p.startDate === format(weekStart, 'yyyy-MM-dd'),
-        ) || false,
+      hasPlans: Boolean(matching),
+      planId: matching ? String(matching.id) : undefined,
     };
   });
 
@@ -162,24 +181,49 @@ function AuthenticatedDashboard() {
     return (
       <PaperPage>
         <div className="max-w-6xl mx-auto">
-          <h1 className="text-4xl font-hand font-bold text-forkast-ink mb-8">
-            Dashboard
-          </h1>
+          <div className="mb-8">
+            <h1 className="text-4xl font-hand font-bold text-forkast-ink">
+              Dashboard
+            </h1>
+            {fullName && (
+              <p className="text-sm font-serif text-muted-foreground mt-1">
+                Welcome back, {fullName}
+              </p>
+            )}
+          </div>
 
-          <div className="flex items-center justify-center py-16">
-            <div className="text-center">
-              <Utensils className="w-16 h-16 text-cookbook-warm-gray/40 mx-auto mb-4" />
-              <p className="text-xl font-serif text-muted-foreground mb-6">
-                Aww, you have no plans, why not make one?
+          {hasNoMeals ? (
+            <div className="mb-6 rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 p-6">
+              <h2 className="text-lg font-serif font-semibold text-foreground">
+                Start by adding the meals your family eats
+              </h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Plans and shopping lists are built from your own meals. Add a few
+                favourites first, then plan the week.
               </p>
               <Link
-                href="/planner"
-                className="px-4 py-2 bg-primary text-primary-foreground font-serif font-medium rounded-md hover:bg-primary/90 transition-colors"
+                href="/meals/new"
+                className="mt-4 inline-block px-4 py-2 bg-primary text-primary-foreground font-medium rounded-md hover:bg-primary/90"
               >
-                Plan New Week
+                Add your first meal
               </Link>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center justify-center py-16">
+              <div className="text-center">
+                <Utensils className="w-16 h-16 text-cookbook-warm-gray/40 mx-auto mb-4" />
+                <p className="text-xl font-serif text-muted-foreground mb-6">
+                  Aww, you have no plans, why not make one?
+                </p>
+                <Link
+                  href="/planner"
+                  className="px-4 py-2 bg-primary text-primary-foreground font-serif font-medium rounded-md hover:bg-primary/90 transition-colors"
+                >
+                  Plan New Week
+                </Link>
+              </div>
+            </div>
+          )}
         </div>
       </PaperPage>
     );
@@ -213,9 +257,16 @@ function AuthenticatedDashboard() {
     <PaperPage>
       <div className="max-w-6xl mx-auto">
         <div className="flex justify-between items-center mb-8">
-          <h1 className="text-4xl font-hand font-bold text-forkast-ink">
-            Dashboard
-          </h1>
+          <div>
+            <h1 className="text-4xl font-hand font-bold text-forkast-ink">
+              Dashboard
+            </h1>
+            {fullName && (
+              <p className="text-sm font-serif text-muted-foreground mt-1">
+                Welcome back, {fullName}
+              </p>
+            )}
+          </div>
           <Link
             href={hasNoMeals ? '/meals/new' : '/planner'}
             className="px-4 py-2 bg-primary text-primary-foreground font-medium rounded-md hover:bg-primary/90 transition-colors"

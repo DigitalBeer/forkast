@@ -27,6 +27,7 @@ const STAPLES_LOCAL_STORAGE_KEY = "user_staples";
 interface StaplesManagerProps {
     onStaplesChange?: (staples: Staple[]) => void;
     className?: string;
+    inline?: boolean;
 }
 
 /**
@@ -34,7 +35,7 @@ interface StaplesManagerProps {
  * - Authenticated users: staples are saved to the database
  * - Anonymous users: staples are saved to LocalStorage
  */
-export function StaplesManager({ onStaplesChange, className }: StaplesManagerProps) {
+export function StaplesManager({ onStaplesChange, className, inline = false }: StaplesManagerProps) {
     const { user } = useAuthStore();
     const [isOpen, setIsOpen] = useState(false);
     const [staples, setStaples] = useState<Staple[]>([]);
@@ -187,6 +188,137 @@ export function StaplesManager({ onStaplesChange, className }: StaplesManagerPro
         other: "Other",
     };
 
+    const content = (
+        <>
+            {error && (
+                <div className="text-sm text-red-600 bg-red-50 p-2 rounded">
+                    {error}
+                </div>
+            )}
+
+            {loading ? (
+                <div className="flex items-center justify-center py-8">
+                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900" />
+                </div>
+            ) : (
+                <div className="space-y-6">
+                    {/* Add Custom Staple */}
+                    <div className="border rounded-lg p-4 bg-gray-50">
+                        <h4 className="font-medium mb-3">Add Custom Staple</h4>
+                        <div className="flex gap-2">
+                            <Input
+                                type="text"
+                                placeholder="Ingredient name"
+                                value={newStapleName}
+                                onChange={(e) => setNewStapleName(e.target.value)}
+                                onKeyDown={(e) => e.key === "Enter" && addStaple()}
+                                className="flex-1"
+                                data-testid="new-staple-input"
+                            />
+                            <select
+                                value={newStapleCategory}
+                                onChange={(e) =>
+                                    setNewStapleCategory(e.target.value as StapleCategory)
+                                }
+                                className="rounded border px-3 py-2 bg-white"
+                                data-testid="new-staple-category"
+                            >
+                                {STAPLE_CATEGORIES.map((cat) => (
+                                    <option key={cat} value={cat}>
+                                        {categoryLabels[cat]}
+                                    </option>
+                                ))}
+                            </select>
+                            <Button onClick={addStaple} data-testid="add-staple-button">
+                                <Plus className="h-4 w-4" />
+                            </Button>
+                        </div>
+                    </div>
+
+                    {/* Staples by Category */}
+                    <div className="space-y-4">
+                        {STAPLE_CATEGORIES.map((category) => {
+                            const categoryStaples = groupedStaples[category] || [];
+                            const defaultCategoryStaples = groupedDefaults[category] || [];
+                            const allInCategory = [
+                                ...categoryStaples,
+                                ...defaultCategoryStaples.filter(
+                                    (d) => !categoryStaples.some((s) => s.id === d.id)
+                                ),
+                            ].sort((a, b) => a.name.localeCompare(b.name));
+
+                            if (allInCategory.length === 0) return null;
+
+                            return (
+                                <div key={category}>
+                                    <h4 className="font-medium text-sm text-gray-600 mb-2">
+                                        {categoryLabels[category]}
+                                    </h4>
+                                    <div className="flex flex-wrap gap-2">
+                                        {allInCategory.map((staple) => {
+                                            const isSelected = staples.some((s) => s.id === staple.id);
+                                            const isCustom = staple.id.startsWith("custom-");
+
+                                            return (
+                                                <div
+                                                    key={staple.id}
+                                                    className={`
+                              flex items-center gap-1 px-3 py-1.5 rounded-full text-sm
+                              border cursor-pointer transition-colors
+                              ${isSelected
+                                                            ? "bg-green-100 border-green-300 text-green-800"
+                                                            : "bg-white border-gray-200 text-gray-600 hover:border-gray-300"
+                                                        }
+                            `}
+                                                    onClick={() => toggleStaple(staple.id)}
+                                                    data-testid={`staple-${staple.id}`}
+                                                >
+                                                    {isSelected ? (
+                                                        <Check className="h-3 w-3" />
+                                                    ) : (
+                                                        <Plus className="h-3 w-3" />
+                                                    )}
+                                                    <span className="capitalize">{staple.name}</span>
+                                                    {isCustom && isSelected && (
+                                                        <button
+                                                            onClick={(e) => {
+                                                                e.stopPropagation();
+                                                                removeStaple(staple.id);
+                                                            }}
+                                                            className="ml-1 text-red-500 hover:text-red-700"
+                                                            data-testid={`remove-staple-${staple.id}`}
+                                                        >
+                                                            <Trash2 className="h-3 w-3" />
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex justify-between items-center pt-4 border-t">
+                        <Button variant="outline" size="sm" onClick={resetToDefaults}>
+                            <RotateCcw className="h-4 w-4 mr-2" />
+                            Reset to Defaults
+                        </Button>
+                        <div className="text-sm text-gray-500">
+                            {staples.length} staples selected
+                        </div>
+                    </div>
+                </div>
+            )}
+        </>
+    );
+
+    if (inline) {
+        return <div className={className}>{content}</div>;
+    }
+
     return (
         <Dialog open={isOpen} onOpenChange={setIsOpen}>
             <DialogTrigger asChild>
@@ -211,129 +343,7 @@ export function StaplesManager({ onStaplesChange, className }: StaplesManagerPro
                         as &quot;Already Have&quot; in your shopping list.
                     </DialogDescription>
                 </DialogHeader>
-
-                {error && (
-                    <div className="text-sm text-red-600 bg-red-50 p-2 rounded">
-                        {error}
-                    </div>
-                )}
-
-                {loading ? (
-                    <div className="flex items-center justify-center py-8">
-                        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900" />
-                    </div>
-                ) : (
-                    <div className="space-y-6">
-                        {/* Add Custom Staple */}
-                        <div className="border rounded-lg p-4 bg-gray-50">
-                            <h4 className="font-medium mb-3">Add Custom Staple</h4>
-                            <div className="flex gap-2">
-                                <Input
-                                    type="text"
-                                    placeholder="Ingredient name"
-                                    value={newStapleName}
-                                    onChange={(e) => setNewStapleName(e.target.value)}
-                                    onKeyDown={(e) => e.key === "Enter" && addStaple()}
-                                    className="flex-1"
-                                    data-testid="new-staple-input"
-                                />
-                                <select
-                                    value={newStapleCategory}
-                                    onChange={(e) =>
-                                        setNewStapleCategory(e.target.value as StapleCategory)
-                                    }
-                                    className="rounded border px-3 py-2 bg-white"
-                                    data-testid="new-staple-category"
-                                >
-                                    {STAPLE_CATEGORIES.map((cat) => (
-                                        <option key={cat} value={cat}>
-                                            {categoryLabels[cat]}
-                                        </option>
-                                    ))}
-                                </select>
-                                <Button onClick={addStaple} data-testid="add-staple-button">
-                                    <Plus className="h-4 w-4" />
-                                </Button>
-                            </div>
-                        </div>
-
-                        {/* Staples by Category */}
-                        <div className="space-y-4">
-                            {STAPLE_CATEGORIES.map((category) => {
-                                const categoryStaples = groupedStaples[category] || [];
-                                const defaultCategoryStaples = groupedDefaults[category] || [];
-                                const allInCategory = [
-                                    ...categoryStaples,
-                                    ...defaultCategoryStaples.filter(
-                                        (d) => !categoryStaples.some((s) => s.id === d.id)
-                                    ),
-                                ].sort((a, b) => a.name.localeCompare(b.name));
-
-                                if (allInCategory.length === 0) return null;
-
-                                return (
-                                    <div key={category}>
-                                        <h4 className="font-medium text-sm text-gray-600 mb-2">
-                                            {categoryLabels[category]}
-                                        </h4>
-                                        <div className="flex flex-wrap gap-2">
-                                            {allInCategory.map((staple) => {
-                                                const isSelected = staples.some((s) => s.id === staple.id);
-                                                const isCustom = staple.id.startsWith("custom-");
-
-                                                return (
-                                                    <div
-                                                        key={staple.id}
-                                                        className={`
-                              flex items-center gap-1 px-3 py-1.5 rounded-full text-sm
-                              border cursor-pointer transition-colors
-                              ${isSelected
-                                                                ? "bg-green-100 border-green-300 text-green-800"
-                                                                : "bg-white border-gray-200 text-gray-600 hover:border-gray-300"
-                                                            }
-                            `}
-                                                        onClick={() => toggleStaple(staple.id)}
-                                                        data-testid={`staple-${staple.id}`}
-                                                    >
-                                                        {isSelected ? (
-                                                            <Check className="h-3 w-3" />
-                                                        ) : (
-                                                            <Plus className="h-3 w-3" />
-                                                        )}
-                                                        <span className="capitalize">{staple.name}</span>
-                                                        {isCustom && isSelected && (
-                                                            <button
-                                                                onClick={(e) => {
-                                                                    e.stopPropagation();
-                                                                    removeStaple(staple.id);
-                                                                }}
-                                                                className="ml-1 text-red-500 hover:text-red-700"
-                                                                data-testid={`remove-staple-${staple.id}`}
-                                                            >
-                                                                <Trash2 className="h-3 w-3" />
-                                                            </button>
-                                                        )}
-                                                    </div>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-
-                        {/* Actions */}
-                        <div className="flex justify-between items-center pt-4 border-t">
-                            <Button variant="outline" size="sm" onClick={resetToDefaults}>
-                                <RotateCcw className="h-4 w-4 mr-2" />
-                                Reset to Defaults
-                            </Button>
-                            <div className="text-sm text-gray-500">
-                                {staples.length} staples selected
-                            </div>
-                        </div>
-                    </div>
-                )}
+                {content}
             </DialogContent>
         </Dialog>
     );

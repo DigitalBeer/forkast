@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { parseISO } from 'date-fns';
 import Link from 'next/link';
-import { ArrowLeft, Printer } from 'lucide-react';
+import { ArrowLeft, Printer, ShoppingCart } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ShoppingListTable } from './ShoppingListTable';
 import { MealGroupedView } from './MealGroupedView';
@@ -30,6 +30,7 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [items, setItems] = useState<ShoppingListItem[]>([]);
+    const [emptyReason, setEmptyReason] = useState<'no_meals' | 'no_ingredients' | null>(null);
     const [mealPlan, setMealPlan] = useState<MealPlanDetails | null>(null);
     const [viewMode, setViewMode] = useState<ViewMode>('by-item');
 
@@ -68,6 +69,7 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
                 }
                 const listData = await listRes.json();
                 setItems(listData.items || []);
+                setEmptyReason(listData.emptyReason ?? null);
             } catch (e) {
                 setError(e instanceof Error ? e.message : 'Failed to load data');
             } finally {
@@ -172,7 +174,35 @@ export function ShoppingListPage({ mealPlanId }: ShoppingListPageProps) {
 
                 {/* Main Content */}
                 <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-6">
-                    {viewMode === 'by-item' ? (
+                    {items.length === 0 ? (
+                        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center">
+                            <ShoppingCart className="w-12 h-12 text-gray-300 mx-auto mb-3" />
+                            <h2 className="text-lg font-semibold text-gray-900 mb-1">
+                                {emptyReason === 'no_meals'
+                                    ? 'This meal plan has no meals yet'
+                                    : 'No ingredients to shop for yet'}
+                            </h2>
+                            <p className="text-sm text-gray-600 mb-6 max-w-md mx-auto">
+                                {emptyReason === 'no_meals'
+                                    ? 'Add meals to this week in the planner to automatically build your shopping list.'
+                                    : 'The meals in this plan do not have any ingredients listed yet. Edit your meals to add ingredients.'}
+                            </p>
+                            <div className="flex flex-wrap justify-center gap-3">
+                                {mealPlan && (
+                                    <Link href={`/planner?start=${mealPlan.startDate}`}>
+                                        <Button>
+                                            {emptyReason === 'no_meals' ? 'Open Planner' : 'Edit Week in Planner'}
+                                        </Button>
+                                    </Link>
+                                )}
+                                {emptyReason !== 'no_meals' && (
+                                    <Link href="/meals">
+                                        <Button variant="outline">Manage Meals</Button>
+                                    </Link>
+                                )}
+                            </div>
+                        </div>
+                    ) : viewMode === 'by-item' ? (
                         <ShoppingListTable
                             needToBuyItems={needToBuyItems}
                             alreadyHaveItems={alreadyHaveItems}

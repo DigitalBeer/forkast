@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { format } from 'date-fns';
 import { requireUser } from '@/lib/supabase/require-user';
 import { logError } from '@/lib/logger';
 import { saveWeekPlan, type PlannedMealInput } from '@/lib/meal-plan/save-plan';
@@ -148,23 +149,67 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    let planQuery = supabase
-      .from('meal_plans')
-      .select('*')
-      .eq('user_id', user.id);
+    let mealPlan: { id: string | number; start_date: string; end_date: string } | null = null;
+    let planError: { code?: string; message?: string } | null = null;
 
     if (weekStart) {
-      planQuery = planQuery.eq('start_date', weekStart);
-    }
+      const result = await supabase
+        .from('meal_plans')
+        .select('*')
+        .eq('user_id', user.id)
+        .eq('start_date', weekStart)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      mealPlan = result.data;
+      planError = result.error;
+    } else {
+      const today = format(new Date(), 'yyyy-MM-dd');
 
-    const { data: mealPlan, error: planError } = await planQuery
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .single();
+      // 1. Current calendar week covering today
+      const currentResult = await supabase
+        .from('meal_plans')
+        .select('*')
+        .eq('user_id', user.id)
+        .lte('start_date', today)
+        .gte('end_date', today)
+        .order('start_date', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      mealPlan = currentResult.data;
+      planError = currentResult.error;
+
+      // 2. Nearest upcoming plan
+      if (!mealPlan && !planError) {
+        const upcomingResult = await supabase
+          .from('meal_plans')
+          .select('*')
+          .eq('user_id', user.id)
+          .gt('start_date', today)
+          .order('start_date', { ascending: true })
+          .limit(1)
+          .maybeSingle();
+        mealPlan = upcomingResult.data;
+        planError = upcomingResult.error;
+      }
+
+      // 3. Most recent past plan
+      if (!mealPlan && !planError) {
+        const pastResult = await supabase
+          .from('meal_plans')
+          .select('*')
+          .eq('user_id', user.id)
+          .lt('start_date', today)
+          .order('start_date', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        mealPlan = pastResult.data;
+        planError = pastResult.error;
+      }
+    }
 
     if (planError) {
       if (planError.code === 'PGRST116') {
-        // No meal plan found
         return NextResponse.json(null, { status: 200 });
       }
       logError('GET /api/meal-plans', planError);
@@ -241,7 +286,7 @@ export async function GET(req: NextRequest) {
 
     return NextResponse.json(
       {
-        id: mealPlan.id.toString(),
+        id: String(mealPlan.id),
         startDate: mealPlan.start_date,
         endDate: mealPlan.end_date,
         weekStart: mealPlan.start_date,

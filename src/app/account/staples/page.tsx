@@ -1,9 +1,8 @@
 'use client';
 
 import React from 'react';
-import { ArrowLeft } from 'lucide-react';
-import Link from 'next/link';
 import { StaplesManager } from '@/components/plan/StaplesManager';
+import { SettingsTabs } from '@/components/settings/SettingsTabs';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { PaperPage } from '@/components/layout/PaperPage';
 
@@ -11,15 +10,10 @@ export default function ManageStaplesPage() {
   return (
     <PaperPage>
       <div className="max-w-4xl mx-auto">
+        <SettingsTabs />
+
         {/* Header */}
         <div className="mb-8">
-          <Link
-            href="/account"
-            className="inline-flex items-center text-sm text-gray-600 hover:text-gray-900 mb-4"
-          >
-            <ArrowLeft className="w-4 h-4 mr-2" />
-            Back to Account
-          </Link>
           <h1 className="text-2xl font-bold text-gray-900">Manage Pantry Staples</h1>
           <p className="mt-2 text-gray-600">
             Select ingredients you always have on hand. These will be automatically marked as &quot;Already Have&quot; in your shopping lists.
@@ -35,7 +29,7 @@ export default function ManageStaplesPage() {
             </p>
           </CardHeader>
           <CardContent>
-            <StaplesManager />
+            <StaplesManager inline />
           </CardContent>
         </Card>
 

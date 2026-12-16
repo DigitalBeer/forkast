@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Utensils } from 'lucide-react';
 import { MealImage } from '@/components/meals/MealImage';
 import type { MealPlanMeal } from '@/types/meal';
@@ -26,17 +27,21 @@ export function MealPhotosCarousel({ meals }: MealPhotosCarouselProps) {
 
       <div className="flex gap-4 overflow-x-auto pb-2">
         {meals.slice(0, 8).map(meal => (
-          <div key={meal.id} className="flex-shrink-0 w-32">
+          <Link
+            key={meal.id}
+            href={`/meals/${meal.id}`}
+            className="flex-shrink-0 w-32 group focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded"
+          >
             <MealImage
               src={meal.image_url || meal.thumbnail}
               alt={meal.name}
               size="thumbnail"
               mealName={meal.name}
             />
-            <p className="text-xs text-muted-foreground mt-1 truncate">
+            <p className="text-xs text-muted-foreground group-hover:text-foreground mt-1 truncate">
               {meal.name}
             </p>
-          </div>
+          </Link>
         ))}
       </div>
     </div>

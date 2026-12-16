@@ -42,28 +42,41 @@ describe('mealActions', () => {
       expect(res).toEqual({ success: false, error: 'Unauthorized', mealId: MEAL_UUID });
     });
 
-    it('deletes the meal, removes its storage object, and revalidates /meals', async () => {
+    it('deletes the meal, removes its storage object when unshared, and revalidates /meals', async () => {
       const removeMock = vi.fn().mockResolvedValue({ error: null });
+      let call = 0;
       mockRequireUser.mockResolvedValue({
         user: { id: 'user-1' },
         supabase: {
-          from: vi.fn().mockReturnValue({
-            delete: vi.fn().mockReturnValue({
-              eq: vi.fn().mockReturnValue({
-                eq: vi.fn().mockReturnValue({
-                  select: vi.fn().mockResolvedValue({
-                    data: [
-                      {
-                        id: MEAL_UUID,
-                        image_url:
-                          'https://proj.supabase.co/storage/v1/object/public/meal-images/user-1/photo.webp?t=123',
-                      },
-                    ],
-                    error: null,
+          from: vi.fn().mockImplementation(() => {
+            call++;
+            if (call === 1) {
+              return {
+                delete: vi.fn().mockReturnValue({
+                  eq: vi.fn().mockReturnValue({
+                    eq: vi.fn().mockReturnValue({
+                      select: vi.fn().mockResolvedValue({
+                        data: [
+                          {
+                            id: MEAL_UUID,
+                            image_url:
+                              'https://proj.supabase.co/storage/v1/object/public/meal-images/user-1/photo.webp?t=123',
+                          },
+                        ],
+                        error: null,
+                      }),
+                    }),
                   }),
                 }),
+              };
+            }
+            return {
+              select: vi.fn().mockReturnValue({
+                eq: vi.fn().mockReturnValue({
+                  eq: vi.fn().mockResolvedValue({ count: 0, error: null }),
+                }),
               }),
-            }),
+            };
           }),
           storage: { from: vi.fn().mockReturnValue({ remove: removeMock }) },
         },
@@ -73,6 +86,51 @@ describe('mealActions', () => {
       expect(res).toEqual({ success: true, mealId: MEAL_UUID });
       expect(removeMock).toHaveBeenCalledWith(['user-1/photo.webp']);
       expect(mockRevalidatePath).toHaveBeenCalledWith('/meals');
+    });
+
+    it('skips storage removal when another duplicated meal still references the same image', async () => {
+      const removeMock = vi.fn().mockResolvedValue({ error: null });
+      let call = 0;
+      mockRequireUser.mockResolvedValue({
+        user: { id: 'user-1' },
+        supabase: {
+          from: vi.fn().mockImplementation(() => {
+            call++;
+            if (call === 1) {
+              return {
+                delete: vi.fn().mockReturnValue({
+                  eq: vi.fn().mockReturnValue({
+                    eq: vi.fn().mockReturnValue({
+                      select: vi.fn().mockResolvedValue({
+                        data: [
+                          {
+                            id: MEAL_UUID,
+                            image_url:
+                              'https://proj.supabase.co/storage/v1/object/public/meal-images/user-1/photo.webp',
+                          },
+                        ],
+                        error: null,
+                      }),
+                    }),
+                  }),
+                }),
+              };
+            }
+            return {
+              select: vi.fn().mockReturnValue({
+                eq: vi.fn().mockReturnValue({
+                  eq: vi.fn().mockResolvedValue({ count: 1, error: null }),
+                }),
+              }),
+            };
+          }),
+          storage: { from: vi.fn().mockReturnValue({ remove: removeMock }) },
+        },
+      });
+
+      const res = await deleteMealAction(MEAL_UUID);
+      expect(res).toEqual({ success: true, mealId: MEAL_UUID });
+      expect(removeMock).not.toHaveBeenCalled();
     });
 
     it('succeeds even when image_url has malformed percent-encoding', async () => {
@@ -156,6 +214,7 @@ describe('mealActions', () => {
         instructions: null,
         tags: ['mexican'],
         source_url: 'https://example.com/tacos',
+        image_url: 'https://proj.supabase.co/storage/v1/object/public/meal-images/user-1/tacos.webp',
       };
       let call = 0;
       mockRequireUser.mockResolvedValue({
@@ -177,6 +236,7 @@ describe('mealActions', () => {
                           instructions: null,
                           tags: ['mexican'],
                           source_url: 'https://example.com/tacos',
+                          image_url: 'https://proj.supabase.co/storage/v1/object/public/meal-images/user-1/tacos.webp',
                         },
                         error: null,
                       }),
@@ -200,6 +260,7 @@ describe('mealActions', () => {
       expect(res.success).toBe(true);
       expect(res.meal?.name).toBe('Tacos (Copy)');
       expect(res.meal?.sourceUrl).toBe('https://example.com/tacos');
+      expect(res.meal?.image_url).toBe('https://proj.supabase.co/storage/v1/object/public/meal-images/user-1/tacos.webp');
       expect(mockRevalidatePath).toHaveBeenCalledWith('/meals');
     });
   });

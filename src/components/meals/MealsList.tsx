@@ -202,21 +202,48 @@ export function MealsList() {
         </select>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {visibleMeals.map((meal) => (
-          <MealCard
-            key={meal.id}
-            meal={meal}
-            onDelete={() => setMealToDelete(meal)}
-            onEdit={() => router.push(`/meals/${meal.id}/edit`)}
-            onAddToPlan={() => {
-              toast.success(`Opening planner to add "${meal.name}"`);
-              addMealToPlan(meal);
+      {meals.length === 0 ? (
+        <div className="rounded-lg border-2 border-dashed border-border p-10 text-center space-y-3">
+          <p className="text-lg font-medium text-foreground">Your cookbook is empty</p>
+          <p className="text-sm text-muted-foreground">
+            Add the meals your family loves to start planning weeks and building shopping lists.
+          </p>
+          <Link href="/meals/new" className="inline-block pt-1">
+            <Button>Add Your First Meal</Button>
+          </Link>
+        </div>
+      ) : filteredMeals.length === 0 ? (
+        <div className="rounded-lg border border-border p-10 text-center space-y-3">
+          <p className="text-base font-medium text-foreground">No meals match your search or filters</p>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setQuery("");
+              setMealTypeFilter("");
+              setTagFilter("");
             }}
-            onDuplicate={() => handleDuplicate(meal)}
-          />
-        ))}
-      </div>
+          >
+            Clear filters
+          </Button>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          {visibleMeals.map((meal) => (
+            <MealCard
+              key={meal.id}
+              meal={meal}
+              onDelete={() => setMealToDelete(meal)}
+              onEdit={() => router.push(`/meals/${meal.id}/edit`)}
+              onAddToPlan={() => {
+                toast.success(`Opening planner to add "${meal.name}"`);
+                addMealToPlan(meal);
+              }}
+              onDuplicate={() => handleDuplicate(meal)}
+            />
+          ))}
+        </div>
+      )}
 
       {totalPages > 1 && (
         <div className="flex justify-center items-center gap-4">

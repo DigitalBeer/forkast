@@ -81,6 +81,13 @@ export async function POST() {
       }
     }
 
+    if (plannedMeals.length === 0) {
+      return NextResponse.json(
+        { success: true, skipped: true, reason: 'no_meals' },
+        { status: 200 },
+      );
+    }
+
     const { planId } = await saveWeekPlan(
       supabase,
       user.id,
