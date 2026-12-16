@@ -128,4 +128,59 @@ describe('saveWeekPlan', () => {
     ).rejects.toEqual({ code: '42501', message: 'forbidden' });
     expect(fake.calls('meal_plans', 'select')).toHaveLength(0);
   });
+
+  it('passes p_household_id to save_week_plan RPC when householdId option is provided', async () => {
+    const fake = createFakeSupabase(
+      {},
+      { save_week_plan: [{ data: [{ plan_id: 21, created: true }] }] },
+    );
+
+    const result = await saveWeekPlan(
+      fake.client as unknown as SupabaseClient,
+      'user-1',
+      week,
+      meals,
+      { recordHistory: true, householdId: 'hh-99' },
+    );
+
+    expect(result).toEqual({ planId: 21, created: true });
+    expect(fake.rpcCalls('save_week_plan')).toEqual([
+      [
+        {
+          p_start_date: week.startDate,
+          p_end_date: week.endDate,
+          p_planned_meals: meals,
+          p_record_history: true,
+          p_household_id: 'hh-99',
+        },
+      ],
+    ]);
+  });
+
+  it('scopes table fallback queries and inserts by household_id when provided', async () => {
+    const fake = createFakeSupabase({
+      meal_plans: [{ data: null }, { data: { id: 15 } }],
+      planned_meals: [{ data: [] }, { error: null }],
+    });
+
+    const result = await saveWeekPlan(
+      fake.client as unknown as SupabaseClient,
+      'user-1',
+      week,
+      meals,
+      { householdId: 'hh-99' },
+    );
+
+    expect(result).toEqual({ planId: 15, created: true });
+    expect(fake.calls('meal_plans', 'eq')).toContainEqual(['household_id', 'hh-99']);
+    expect(fake.calls('meal_plans', 'insert')[0][0]).toEqual({
+      user_id: 'user-1',
+      household_id: 'hh-99',
+      start_date: '2026-10-05',
+      end_date: '2026-10-11',
+    });
+    expect(fake.calls('planned_meals', 'insert')[0][0]).toEqual([
+      { ...meals[0], meal_plan_id: 15, household_id: 'hh-99' },
+    ]);
+  });
 });
