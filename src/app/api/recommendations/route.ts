@@ -38,6 +38,7 @@ export async function GET(req: NextRequest) {
           Authorization: `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ limit }),
+        signal: AbortSignal.timeout(8000),
       },
     );
 
@@ -50,7 +51,11 @@ export async function GET(req: NextRequest) {
       return NextResponse.json([], { status: 200 });
     }
 
-    const recommendations = (await response.json()) as UserRecommendation[];
+    const raw = (await response.json()) as unknown;
+    if (!Array.isArray(raw)) {
+      return NextResponse.json([], { status: 200 });
+    }
+    const recommendations = raw as UserRecommendation[];
 
     // Only the fields the UI needs. In particular, never pass through other
     // users' meal photos, even if an older edge function returns them.

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/supabase/require-user';
 import { logError } from '@/lib/logger';
+import { createRateLimiter, rateLimitResponse } from '@/lib/rate-limit';
+
+const uploadLimiter = createRateLimiter({ limit: 30, windowMs: 60_000 });
 
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_SIZE = 5 * 1024 * 1024;
@@ -30,6 +33,11 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const userId = user.id;
+
+    const rate = uploadLimiter.check(userId);
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSec);
+    }
 
     const body = await req.json().catch(() => null);
     const path = body?.path as string | undefined;
@@ -73,6 +81,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
     const userId = user.id;
+
+    const rate = uploadLimiter.check(userId);
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSec);
+    }
 
     const formData = await req.formData();
     const file = formData.get('file');

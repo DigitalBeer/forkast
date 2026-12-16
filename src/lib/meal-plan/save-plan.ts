@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { isMissingRpcError } from '@/lib/supabase/rpc-errors';
 
 export interface PlannedMealInput {
   meal_id: string;
@@ -39,7 +40,32 @@ export async function saveWeekPlan(
   userId: string,
   week: { startDate: string; endDate: string },
   plannedMeals: PlannedMealInput[],
+  options?: { recordHistory?: boolean },
 ): Promise<{ planId: number; created: boolean }> {
+  if (typeof supabase.rpc === 'function') {
+    const { data, error } = await supabase.rpc('save_week_plan', {
+      p_start_date: week.startDate,
+      p_end_date: week.endDate,
+      p_planned_meals: plannedMeals,
+      p_record_history: options?.recordHistory ?? false,
+    });
+
+    if (!error) {
+      const row = (Array.isArray(data) ? data[0] : data) as
+        | { plan_id?: number | string; created?: boolean }
+        | null
+        | undefined;
+      if (row && row.plan_id !== undefined && row.plan_id !== null) {
+        return {
+          planId: Number(row.plan_id),
+          created: Boolean(row.created),
+        };
+      }
+    } else if (!isMissingRpcError(error)) {
+      throw error;
+    }
+  }
+
   let planId = await findPlanForWeek(supabase, userId, week.startDate);
   let created = false;
 
@@ -68,7 +94,8 @@ export async function saveWeekPlan(
     const { error } = await supabase
       .from('meal_plans')
       .update({ end_date: week.endDate })
-      .eq('id', planId);
+      .eq('id', planId)
+      .eq('user_id', userId);
     if (error) throw error;
   }
 
@@ -85,7 +112,13 @@ export async function saveWeekPlan(
 
     if (insertError) {
       // Don't leave an empty plan behind for a week that had none.
-      if (created) await supabase.from('meal_plans').delete().eq('id', planId);
+      if (created) {
+        await supabase
+          .from('meal_plans')
+          .delete()
+          .eq('id', planId)
+          .eq('user_id', userId);
+      }
       throw insertError;
     }
   }

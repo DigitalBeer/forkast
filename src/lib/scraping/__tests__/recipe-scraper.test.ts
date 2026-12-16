@@ -87,6 +87,24 @@ describe('isValidUrl', () => {
     lookupMock.mockRejectedValue(new Error('ENOTFOUND'));
     expect(await isValidUrl('https://does-not-exist.invalid/')).toBe(false);
   });
+
+  it('rejects embedded credentials and non-standard ports', async () => {
+    expect(await isValidUrl('https://user:pass@example.com/recipe')).toBe(false);
+    expect(await isValidUrl('https://example.com:8080/recipe')).toBe(false);
+    expect(await isValidUrl('https://example.com:443/recipe')).toBe(true);
+    expect(await isValidUrl('http://example.com:80/recipe')).toBe(true);
+  });
+
+  it('rejects expanded IPv6 private/link-local/multicast/NAT64 and IPv4 multicast/broadcast', async () => {
+    expect(await isValidUrl('http://[0:0:0:0:0:0:0:1]/')).toBe(false);
+    expect(await isValidUrl('http://[fe81::1]/')).toBe(false);
+    expect(await isValidUrl('http://[fc00::1]/')).toBe(false);
+    expect(await isValidUrl('http://[fd12::1]/')).toBe(false);
+    expect(await isValidUrl('http://[ff02::1]/')).toBe(false);
+    expect(await isValidUrl('http://[64:ff9b::127.0.0.1]/')).toBe(false);
+    expect(await isValidUrl('http://224.0.0.1/')).toBe(false);
+    expect(await isValidUrl('http://255.255.255.255/')).toBe(false);
+  });
 });
 
 describe('scrapeRecipe', () => {
@@ -167,5 +185,19 @@ describe('scrapeRecipe', () => {
     const result = await scrapeRecipe('https://example.com/recipe');
     expect(result.success).toBe(true);
     expect(result.recipe?.name).toBe('Redirected Recipe');
+    expect(result.recipe?.sourceUrl).toBe('https://final.example.com/recipe');
+  });
+
+  it('rejects a malformed redirect Location header as INVALID_URL', async () => {
+    global.fetch = vi.fn().mockResolvedValue(
+      new Response(null, {
+        status: 302,
+        headers: { location: 'http://[::invalid' },
+      }),
+    );
+
+    const result = await scrapeRecipe('https://example.com/recipe');
+    expect(result.success).toBe(false);
+    expect(result.error?.code).toBe(ScrapingErrorCode.INVALID_URL);
   });
 });

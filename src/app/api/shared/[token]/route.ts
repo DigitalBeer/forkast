@@ -1,16 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { logError } from '@/lib/logger';
 import { getSupabaseAdmin } from '@/lib/supabase/admin';
+import {
+  createRateLimiter,
+  getClientIp,
+  rateLimitResponse,
+} from '@/lib/rate-limit';
 import { parseIngredients } from '@/types/meal';
+
+const sharedReadLimiter = createRateLimiter({ limit: 60, windowMs: 60_000 });
 
 const UUID_REGEX =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: { token: string } },
 ) {
   try {
+    const rate = sharedReadLimiter.check(getClientIp(request));
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSec);
+    }
+
     const { token } = params;
 
     // share_token is a uuid; anything else can never match, so skip the DB.
@@ -140,10 +152,17 @@ export async function GET(
       mealsByDate[dateKey][plannedMeal.meal_type] = meal;
     });
 
-    return NextResponse.json({
-      mealPlan,
-      meals: mealsByDate,
-    });
+    return NextResponse.json(
+      {
+        mealPlan,
+        meals: mealsByDate,
+      },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=60, stale-while-revalidate=300',
+        },
+      },
+    );
   } catch (error) {
     logError('GET /api/shared/[token]', error);
     return NextResponse.json(

@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { useAuthStore } from '@/store/auth';
 import { getMeal, markMealCooked } from '@/lib/data/meals';
+import { queryKeys } from '@/lib/query-keys';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ArrowLeft, Edit, Trash2, Loader2, CheckCircle2 } from 'lucide-react';
@@ -19,6 +21,7 @@ import { isHttpUrl } from '@/lib/utils';
 
 export default function MealDetailPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const params = useParams<{ id: string }>();
   const { user, loading: authLoading } = useAuthStore();
 
@@ -39,6 +42,7 @@ export default function MealDetailPage() {
         last_prepared: new Date().toISOString(),
         usage_count: (meal.usage_count ?? 0) + 1,
       });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meals.all });
       toast.success(`Marked "${meal.name}" as cooked today`);
     } else {
       toast.error(result.error ?? 'Failed to mark meal as cooked');
@@ -106,8 +110,9 @@ export default function MealDetailPage() {
         throw new Error(payload?.error ?? 'Failed to update meal');
       }
 
-      // Step 3: Update local state
+      // Step 3: Update local state and invalidate meals cache
       setMeal(prev => (prev ? { ...prev, image_url: undefined } : null));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.meals.all });
       toast.success('Image removed');
     } catch (err) {
       const message =

@@ -5,6 +5,7 @@
 
 import dns from 'node:dns';
 import net from 'node:net';
+import * as cheerio from 'cheerio';
 import { parseSchemaOrgRecipe } from './parsers/schema-org';
 import { parseHtmlFallback } from './parsers/html-fallback';
 import type { ScrapingResult, ScrapedRecipe, ScrapingError } from './types';
@@ -20,42 +21,121 @@ const USER_AGENTS = [
 
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2MB
 const MAX_REDIRECTS = 3;
+const TOTAL_SCRAPE_TIMEOUT_MS = 15_000;
+
+function parseIpv4Octets(ip: string): [number, number, number, number] | null {
+  const parts = ip.split('.');
+  if (parts.length !== 4) return null;
+  const nums = parts.map(Number);
+  if (nums.some(n => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+  return [nums[0], nums[1], nums[2], nums[3]];
+}
+
+function groupsToIpv4(hi: number, lo: number): string {
+  return `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+}
+
+function parseIpv6Groups(rawIp: string): number[] | null {
+  const zoneIndex = rawIp.indexOf('%');
+  const ip = (zoneIndex === -1 ? rawIp : rawIp.slice(0, zoneIndex)).toLowerCase();
+
+  let mainPart = ip;
+  let embeddedV4: [number, number] | null = null;
+
+  // Handle dotted IPv4 tail (e.g. ::ffff:127.0.0.1 or 64:ff9b::127.0.0.1)
+  if (ip.includes('.')) {
+    const lastColon = ip.lastIndexOf(':');
+    if (lastColon === -1) return null;
+    const octets = parseIpv4Octets(ip.slice(lastColon + 1));
+    if (!octets) return null;
+    embeddedV4 = [(octets[0] << 8) | octets[1], (octets[2] << 8) | octets[3]];
+    const prefix = ip.slice(0, lastColon);
+    mainPart = prefix.endsWith(':') ? `${prefix}:` : prefix;
+  }
+
+  const targetGroups = embeddedV4 ? 6 : 8;
+  const doubleColonParts = mainPart.split('::');
+  if (doubleColonParts.length > 2) return null;
+
+  const parseHexSegment = (seg: string): number[] | null => {
+    if (!seg) return [];
+    const tokens = seg.split(':');
+    const out: number[] = [];
+    for (const token of tokens) {
+      if (!/^[0-9a-f]{1,4}$/.test(token)) return null;
+      out.push(Number.parseInt(token, 16));
+    }
+    return out;
+  };
+
+  let groups: number[];
+  if (doubleColonParts.length === 2) {
+    const left = parseHexSegment(doubleColonParts[0]);
+    const right = parseHexSegment(doubleColonParts[1]);
+    if (!left || !right) return null;
+    const missing = targetGroups - (left.length + right.length);
+    if (missing < 1) return null;
+    groups = [...left, ...new Array<number>(missing).fill(0), ...right];
+  } else {
+    const parsed = parseHexSegment(mainPart);
+    if (!parsed || parsed.length !== targetGroups) return null;
+    groups = parsed;
+  }
+
+  if (embeddedV4) {
+    groups.push(embeddedV4[0], embeddedV4[1]);
+  }
+  return groups.length === 8 ? groups : null;
+}
 
 /**
  * Checks a single resolved (or literal) IP address against private/reserved
  * ranges: loopback, RFC1918 private space, link-local (incl. cloud metadata
- * at 169.254.169.254), CGNAT, and unspecified/broadcast addresses.
+ * at 169.254.169.254), CGNAT, multicast, NAT64/6to4/Teredo, and reserved blocks.
  */
 function isBlockedIp(ip: string): boolean {
   if (ip.includes(':')) {
-    const lower = ip.toLowerCase();
-    if (lower === '::1' || lower === '::') return true;
-    if (lower.startsWith('fe80:') || lower.startsWith('fc') || lower.startsWith('fd')) return true;
+    const groups = parseIpv6Groups(ip);
+    if (!groups) return true; // Fail closed on unparseable IPv6 literals
 
-    // IPv4-mapped IPv6, dotted form: ::ffff:a.b.c.d
-    const dotted = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-    if (dotted) return isBlockedIp(dotted[1]);
+    // :: (unspecified) and ::1 (loopback)
+    const firstSevenZero = groups.slice(0, 7).every(g => g === 0);
+    if (firstSevenZero && (groups[7] === 0 || groups[7] === 1)) return true;
 
-    // IPv4-mapped IPv6, canonical hex form: ::ffff:xxxx:xxxx
-    const hexMapped = lower.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-    if (hexMapped) {
-      const hi = parseInt(hexMapped[1], 16);
-      const lo = parseInt(hexMapped[2], 16);
-      const a = (hi >> 8) & 0xff;
-      const b = hi & 0xff;
-      const c = (lo >> 8) & 0xff;
-      const d = lo & 0xff;
-      return isBlockedIp(`${a}.${b}.${c}.${d}`);
+    // fe80::/10 (link-local)
+    if ((groups[0] & 0xffc0) === 0xfe80) return true;
+    // fc00::/7 (unique local addresses)
+    if ((groups[0] & 0xfe00) === 0xfc00) return true;
+    // ff00::/8 (multicast)
+    if ((groups[0] & 0xff00) === 0xff00) return true;
+
+    // ::ffff:0:0/96 (IPv4-mapped)
+    if (groups.slice(0, 5).every(g => g === 0) && groups[5] === 0xffff) {
+      return isBlockedIp(groupsToIpv4(groups[6], groups[7]));
     }
+    // ::/96 (deprecated IPv4-compatible ::a.b.c.d)
+    if (groups.slice(0, 6).every(g => g === 0) && (groups[6] !== 0 || groups[7] > 1)) {
+      return isBlockedIp(groupsToIpv4(groups[6], groups[7]));
+    }
+    // 64:ff9b::/96 (NAT64 well-known prefix)
+    if (groups[0] === 0x0064 && groups[1] === 0xff9b && groups.slice(2, 6).every(g => g === 0)) {
+      return isBlockedIp(groupsToIpv4(groups[6], groups[7]));
+    }
+    // 2002::/16 (6to4 embeds IPv4 in groups 1 and 2)
+    if (groups[0] === 0x2002) {
+      return isBlockedIp(groupsToIpv4(groups[1], groups[2]));
+    }
+    // 2001::/32 (Teredo tunneling)
+    if (groups[0] === 0x2001 && groups[1] === 0x0000) return true;
 
     return false;
   }
 
-  const parts = ip.split('.').map(Number);
-  if (parts.length !== 4 || parts.some(n => Number.isNaN(n) || n < 0 || n > 255)) {
+  const octets = parseIpv4Octets(ip);
+  if (!octets) {
     return false;
   }
-  const [a, b] = parts;
+  const [a, b, c] = octets;
 
   if (a === 127) return true; // loopback 127.0.0.0/8
   if (a === 0) return true; // "this network" 0.0.0.0/8
@@ -64,6 +144,12 @@ function isBlockedIp(ip: string): boolean {
   if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
   if (a === 169 && b === 254) return true; // 169.254.0.0/16 (link-local, cloud metadata)
   if (a === 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 (CGNAT)
+  if (a === 192 && b === 0 && c === 0) return true; // 192.0.0.0/24 (IETF protocol assignments)
+  if (a === 192 && b === 0 && c === 2) return true; // 192.0.2.0/24 (TEST-NET-1)
+  if (a === 198 && (b === 18 || b === 19)) return true; // 198.18.0.0/15 (benchmarking)
+  if (a === 198 && b === 51 && c === 100) return true; // 198.51.100.0/24 (TEST-NET-2)
+  if (a === 203 && b === 0 && c === 113) return true; // 203.0.113.0/24 (TEST-NET-3)
+  if (a >= 224) return true; // 224.0.0.0/4 multicast + 240.0.0.0/4 reserved/broadcast
 
   return false;
 }
@@ -72,16 +158,15 @@ function isBlockedIp(ip: string): boolean {
  * Validates URL format and prevents SSRF.
  *
  * This resolves the hostname and checks every returned address, closing the
- * gap where a public-looking domain resolves to a private IP. It does not
- * pin the connection to the validated address, so a DNS answer that changes
- * between this check and the actual `fetch` (classic TOCTOU/rebinding) is
- * still possible in theory. Full protection needs a custom fetch dispatcher
- * that connects to the already-resolved IP; not implemented here.
+ * gap where a public-looking domain resolves to a private IP. It also restricts
+ * ports to standard HTTP/HTTPS (80/443) and rejects embedded credentials.
  */
 export async function isValidUrl(urlString: string): Promise<boolean> {
   try {
     const url = new URL(urlString);
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    if (url.username || url.password) return false;
+    if (url.port !== '' && url.port !== '80' && url.port !== '443') return false;
 
     const hostname = url.hostname.toLowerCase();
     const bareHost =
@@ -120,9 +205,9 @@ async function readBodyWithLimit(
 ): Promise<string | null> {
   const reader = response.body?.getReader();
   if (!reader) {
-    // Environments without a streamable body (shouldn't happen for http/https
-    // fetch responses) — fall back to reading it all at once.
-    return response.text();
+    // Environments without a streamable body — enforce byte limit after read.
+    const text = await response.text();
+    return Buffer.byteLength(text, 'utf8') > limit ? null : text;
   }
 
   const decoder = new TextDecoder();
@@ -145,8 +230,9 @@ async function readBodyWithLimit(
 
 async function fetchHtmlWithSsrfGuard(
   initialUrl: string,
-): Promise<{ html: string } | { error: ScrapingError }> {
+): Promise<{ html: string; finalUrl: string } | { error: ScrapingError }> {
   const userAgent = USER_AGENTS[Math.floor(Math.random() * USER_AGENTS.length)];
+  const signal = AbortSignal.timeout(TOTAL_SCRAPE_TIMEOUT_MS);
   let currentUrl = initialUrl;
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
@@ -165,12 +251,13 @@ async function fetchHtmlWithSsrfGuard(
         Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         'Accept-Language': 'en-US,en;q=0.5',
       },
-      signal: AbortSignal.timeout(10000),
+      signal,
       redirect: 'manual',
     });
 
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get('location');
+      await response.body?.cancel().catch(() => {});
       if (!location) {
         return {
           error: {
@@ -179,21 +266,32 @@ async function fetchHtmlWithSsrfGuard(
           },
         };
       }
-      currentUrl = new URL(location, currentUrl).toString();
+      try {
+        currentUrl = new URL(location, currentUrl).toString();
+      } catch {
+        return {
+          error: {
+            code: ScrapingErrorCode.INVALID_URL,
+            message: ScrapingErrorMessages[ScrapingErrorCode.INVALID_URL],
+          },
+        };
+      }
       continue;
     }
 
     if (!response.ok) {
+      await response.body?.cancel().catch(() => {});
       return {
         error: {
           code: ScrapingErrorCode.NETWORK_ERROR,
-          message: `Failed to fetch page: ${response.status} ${response.statusText}`,
+          message: `Failed to fetch page: ${response.status}`,
         },
       };
     }
 
     const contentType = response.headers.get('content-type') || '';
     if (!/text\/html|application\/xhtml\+xml/i.test(contentType)) {
+      await response.body?.cancel().catch(() => {});
       return {
         error: {
           code: ScrapingErrorCode.PARSING_FAILED,
@@ -212,7 +310,7 @@ async function fetchHtmlWithSsrfGuard(
       };
     }
 
-    return { html };
+    return { html, finalUrl: currentUrl };
   }
 
   return {
@@ -233,14 +331,15 @@ export async function scrapeRecipe(url: string): Promise<ScrapingResult> {
     if ('error' in fetched) {
       return { success: false, error: fetched.error };
     }
-    const { html } = fetched;
+    const { html, finalUrl } = fetched;
+    const $ = cheerio.load(html);
 
     // Try schema.org JSON-LD first (preferred, more reliable)
-    let recipe: ScrapedRecipe | null = parseSchemaOrgRecipe(html, url);
+    let recipe: ScrapedRecipe | null = parseSchemaOrgRecipe($, finalUrl);
 
     // Fall back to HTML parsing if no JSON-LD found
     if (!recipe) {
-      recipe = parseHtmlFallback(html, url);
+      recipe = parseHtmlFallback($, finalUrl);
     }
 
     if (recipe) {
@@ -274,7 +373,7 @@ export async function scrapeRecipe(url: string): Promise<ScrapingResult> {
       success: false,
       error: {
         code: ScrapingErrorCode.NETWORK_ERROR,
-        message: error instanceof Error ? error.message : ScrapingErrorMessages[ScrapingErrorCode.NETWORK_ERROR],
+        message: ScrapingErrorMessages[ScrapingErrorCode.NETWORK_ERROR],
       },
     };
   }

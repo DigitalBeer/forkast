@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/supabase/require-user';
 import { logError } from '@/lib/logger';
+import { parseJsonBody, recommendationDismissSchema } from '@/lib/validation/api';
 
 export async function POST(req: NextRequest) {
   try {
@@ -9,12 +10,12 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const body = await req.json();
-    const { mealName } = body;
-
-    if (!mealName || typeof mealName !== 'string') {
-      return NextResponse.json({ error: 'mealName is required' }, { status: 400 });
+    const parsed = await parseJsonBody(req, recommendationDismissSchema);
+    if (!parsed.ok) {
+      return NextResponse.json({ error: parsed.error }, { status: 400 });
     }
+
+    const { mealName } = parsed.data;
 
     // Calculate expiry (30 days from now)
     const expiresAt = new Date();
@@ -33,14 +34,14 @@ export async function POST(req: NextRequest) {
       });
 
     if (insertError) {
-      logError("[ERROR] Failed to dismiss recommendation", insertError);
+      logError('POST /api/recommendations/dismiss', insertError);
       return NextResponse.json({ error: 'Failed to dismiss recommendation' }, { status: 500 });
     }
 
     return NextResponse.json({ success: true }, { status: 200 });
 
   } catch (error) {
-    logError("[ERROR] in /api/recommendations/dismiss", error);
+    logError('POST /api/recommendations/dismiss', error);
     return NextResponse.json({ error: 'Error dismissing recommendation' }, { status: 500 });
   }
 }

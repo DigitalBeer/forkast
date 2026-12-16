@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireUser } from '@/lib/supabase/require-user';
 import { logError } from '@/lib/logger';
+import { createRateLimiter, rateLimitResponse } from '@/lib/rate-limit';
+import { createShareSchema, parsePositiveIntId } from '@/lib/validation/api';
+
+const shareCreateLimiter = createRateLimiter({ limit: 15, windowMs: 60_000 });
 
 export async function POST(
   request: NextRequest,
@@ -12,32 +16,37 @@ export async function POST(
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const mealPlanId = Number.parseInt(params.id, 10);
-    if (!Number.isFinite(mealPlanId)) {
+    const rate = shareCreateLimiter.check(user.id);
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSec);
+    }
+
+    const mealPlanId = parsePositiveIntId(params.id);
+    if (mealPlanId === null) {
       return NextResponse.json({ error: 'Invalid meal plan ID' }, { status: 400 });
     }
 
-    const body = (await request.json().catch(() => ({}))) as {
-      includeDetails?: unknown;
-      expiresAt?: unknown;
-    };
-
-    const includeDetails = body.includeDetails ?? false;
-    if (typeof includeDetails !== 'boolean') {
-      return NextResponse.json({ error: 'includeDetails must be a boolean' }, { status: 400 });
+    const rawBody = await request.json().catch(() => ({}));
+    const parsed = createShareSchema.safeParse(rawBody);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid request body' },
+        { status: 400 },
+      );
     }
 
+    const { includeDetails, expiresAt: rawExpiresAt } = parsed.data;
+
     let expiresAt: string | null = null;
-    if (body.expiresAt !== undefined && body.expiresAt !== null && body.expiresAt !== '') {
-      const parsed =
-        typeof body.expiresAt === 'string' ? new Date(body.expiresAt) : new Date(NaN);
-      if (Number.isNaN(parsed.getTime()) || parsed <= new Date()) {
+    if (rawExpiresAt !== undefined && rawExpiresAt !== null && rawExpiresAt !== '') {
+      const parsedDate = new Date(rawExpiresAt);
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate <= new Date()) {
         return NextResponse.json(
           { error: 'expiresAt must be a future date' },
           { status: 400 },
         );
       }
-      expiresAt = parsed.toISOString();
+      expiresAt = parsedDate.toISOString();
     }
 
     const { data: mealPlan, error: planError } = await supabase

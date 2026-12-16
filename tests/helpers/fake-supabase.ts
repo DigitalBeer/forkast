@@ -8,11 +8,18 @@ type Result = { data?: unknown; error?: unknown; count?: number | null };
  * queued result for that table. Calls are recorded so tests can assert on
  * them, e.g. `calls('planned_meals', 'insert')`.
  */
-export function createFakeSupabase(results: Record<string, Result[]>) {
+export function createFakeSupabase(
+  results: Record<string, Result[]>,
+  rpcResults?: Record<string, Result[]>,
+) {
   const queues: Record<string, Result[]> = Object.fromEntries(
     Object.entries(results).map(([table, list]) => [table, [...list]]),
   );
+  const rpcQueues: Record<string, Result[]> = Object.fromEntries(
+    Object.entries(rpcResults ?? {}).map(([fn, list]) => [fn, [...list]]),
+  );
   const log: Array<{ table: string; method: string; args: unknown[] }> = [];
+  const rpcLog: Array<{ fn: string; args: unknown[] }> = [];
 
   const methods = [
     'select', 'insert', 'update', 'upsert', 'delete', 'eq', 'neq', 'in', 'gte',
@@ -40,11 +47,29 @@ export function createFakeSupabase(results: Record<string, Result[]>) {
     return chain;
   }
 
-  const client = { from: vi.fn((table: string) => chainFor(table)) };
+  const client: {
+    from: ReturnType<typeof vi.fn>;
+    rpc?: ReturnType<typeof vi.fn>;
+  } = { from: vi.fn((table: string) => chainFor(table)) };
+
+  // Only attach `rpc` when rpcResults are provided so existing table-only
+  // tests keep exercising the non-RPC fallback paths unchanged.
+  if (rpcResults !== undefined) {
+    client.rpc = vi.fn((fn: string, ...args: unknown[]) => {
+      rpcLog.push({ fn, args });
+      const next = rpcQueues[fn]?.shift();
+      if (!next) {
+        return Promise.reject(new Error(`No queued result for rpc "${fn}"`));
+      }
+      return Promise.resolve({ data: null, error: null, ...next });
+    });
+  }
 
   return {
     client,
     calls: (table: string, method: string) =>
       log.filter(entry => entry.table === table && entry.method === method).map(e => e.args),
+    rpcCalls: (fn: string) =>
+      rpcLog.filter(entry => entry.fn === fn).map(e => e.args),
   };
 }

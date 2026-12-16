@@ -2,16 +2,19 @@
 
 import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuthStore } from "@/store/auth";
 import { MealForm, type MealFormInputs } from "@/components/meals/MealForm";
 import { getMeal, upsertMeal } from "@/lib/data/meals";
 import { toast } from "sonner";
 import { PaperPage } from "@/components/layout/PaperPage";
+import { queryKeys } from "@/lib/query-keys";
 
 import { parseIngredients, type Meal } from "@/types/meal";
 
 export default function EditMealPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const params = useParams<{ id: string }>();
   const { user, loading: authLoading } = useAuthStore();
 
@@ -58,6 +61,10 @@ export default function EditMealPage() {
       if (!result.success) {
         throw new Error(result.error || 'Failed to save meal');
       }
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.meals.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.meals.detail(params.id) }),
+      ]);
       toast.success("Meal successfully updated");
       router.push("/meals");
     } catch (err: unknown) {

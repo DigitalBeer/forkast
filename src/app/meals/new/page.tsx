@@ -1,15 +1,18 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { MealForm, type MealFormInputs } from "@/components/meals/MealForm";
 import { upsertMeal } from "@/lib/data/meals";
 import { toast } from "sonner";
 import { useSubscription } from "@/hooks/useSubscription";
 import { UpgradePrompt } from "@/components/subscription/UpgradePrompt";
 import { PaperPage } from "@/components/layout/PaperPage";
+import { queryKeys } from "@/lib/query-keys";
 
 export default function NewMealPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { canAddMeals, mealCount, mealLimit, loading } = useSubscription();
 
   async function handleSubmit(data: MealFormInputs) {
@@ -25,6 +28,10 @@ export default function NewMealPage() {
         throw new Error(result.error || 'Failed to save meal');
       }
 
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.meals.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.subscription.current }),
+      ]);
       toast.success("Meal successfully created");
       router.push("/meals");
     } catch (err: unknown) {
